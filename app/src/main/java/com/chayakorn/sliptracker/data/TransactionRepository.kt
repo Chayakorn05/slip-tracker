@@ -48,11 +48,53 @@ class TransactionRepository(
     /** true = แก้สำเร็จ */
     suspend fun update(transaction: TransactionEntity): Boolean = dao.update(transaction) > 0
 
-    /** true = ลบสำเร็จ (ลบรูปย่อของรายการนั้นด้วย) */
+    // ----- ลบแบบเลิกทำได้ (B4) -----
+    // ลบแถวในฐานข้อมูลทันที แต่ "ยังไม่ลบไฟล์รูปย่อ" จนกว่าจะแน่ใจว่าผู้ใช้ไม่กดเลิกทำ
+    // เก็บรายการที่ลบล่าสุดไว้ในตัวแปรนี้ (Repository มีตัวเดียวทั้งแอป จึงอยู่รอดตอนเปลี่ยนหน้า)
+
+    /** รายการที่เพิ่งลบ รอผู้ใช้ตัดสินใจว่าจะเลิกทำไหม (null = ไม่มี) */
+    private var pendingDelete: TransactionEntity? = null
+
+    /**
+     * ลบรายการ (เลิกทำได้ด้วย [undoDelete]) คืน true ถ้าลบสำเร็จ
+     * ไฟล์รูปย่อจะถูกลบจริงตอน [commitDelete] หรือตอนเก็บกวาด [cleanupOrphanThumbnails]
+     */
     suspend fun delete(transaction: TransactionEntity): Boolean {
+        commitDelete()  // ถ้ามีรายการที่ลบค้างไว้ก่อนหน้า ให้ลบไฟล์ของมันจริง ๆ ก่อน (เลิกทำได้ทีละรายการ)
         val deleted = dao.delete(transaction) > 0
-        if (deleted) thumbnails?.delete(transaction.thumbnailFile)
+        if (deleted) pendingDelete = transaction
         return deleted
+    }
+
+    /** เลิกทำการลบล่าสุด: ใส่รายการเดิมกลับ (id, slipKey, รูปย่อ เหมือนเดิมทุกอย่าง) คืน true ถ้าสำเร็จ */
+    suspend fun undoDelete(): Boolean {
+        val tx = pendingDelete ?: return false
+        pendingDelete = null
+        // insert ด้วย id เดิมได้ เพราะ id นั้นว่างแล้ว (OnConflictStrategy.IGNORE: ถ้าชนจะได้ -1)
+        return dao.insert(tx) != -1L
+    }
+
+    /** ยืนยันการลบล่าสุด (ผู้ใช้ไม่กดเลิกทำ): ลบไฟล์รูปย่อทิ้งจริง */
+    suspend fun commitDelete() {
+        val tx = pendingDelete ?: return
+        pendingDelete = null
+        thumbnails?.delete(tx.thumbnailFile)
+    }
+
+    /**
+     * เก็บกวาดไฟล์รูปย่อที่ไม่มีรายการไหนใช้แล้ว (ไฟล์ขยะ) คืนจำนวนไฟล์ที่ลบ
+     *
+     * เกิดได้เมื่อ: ลบรายการแล้วแอปถูกปิดก่อน commitDelete หรือแอป crash ระหว่างบันทึก
+     * ข้ามไฟล์ที่เพิ่งสร้างไม่ถึง [minAgeMillis] เพราะอาจเป็นรูปของสลิปที่กำลังบันทึกอยู่พอดี
+     * (สร้างไฟล์ก่อน แล้วค่อย insert แถว) และข้ามไฟล์ของรายการที่รอเลิกทำ
+     */
+    suspend fun cleanupOrphanThumbnails(minAgeMillis: Long = 60 * 60 * 1000L): Int {
+        val store = thumbnails ?: return 0
+        val inUse = dao.thumbnailNames().toSet() + listOfNotNull(pendingDelete?.thumbnailFile)
+        val cutoff = System.currentTimeMillis() - minAgeMillis
+        return store.listFiles()
+            .filter { it.name !in inUse && it.lastModified() < cutoff }
+            .count { it.delete() }
     }
 
     /** ไฟล์รูปย่อของรายการ (null = ไม่มี หรือไฟล์หายไปแล้ว) */
