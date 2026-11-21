@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import com.chayakorn.sliptracker.domain.AmountInput
 
 /**
@@ -61,6 +64,23 @@ fun EditScreen(
             state.isLoading -> CircularProgressIndicator()
             state.notFound -> Text("ไม่พบรายการนี้ (อาจถูกลบไปแล้ว)")
             else -> {
+                // รูปย่อของสลิป (A4): เปิดดูสลิปย้อนหลังได้ แม้รูปต้นฉบับในคลังรูปจะถูกลบไปแล้ว
+                val thumbnail = state.thumbnail
+                if (thumbnail != null) {
+                    AsyncImage(
+                        model = thumbnail,  // Coil โหลดจาก File ได้โดยตรง
+                        contentDescription = "รูปสลิปที่เก็บไว้",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().height(280.dp),
+                    )
+                } else {
+                    Text(
+                        "ไม่มีรูปสลิป (รายการนี้บันทึกก่อนแอปเริ่มเก็บรูป)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
                 TransactionFormFields(
                     amountText = state.amountText,
                     amountHint = "ยอดเงินที่บันทึกไว้",

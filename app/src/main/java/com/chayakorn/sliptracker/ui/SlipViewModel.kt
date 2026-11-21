@@ -336,7 +336,8 @@ class SlipViewModel(
             )
 
             summary = try {
-                when (repository.add(entity)) {
+                // ส่งรูปสลิปไปด้วย Repository จะทำรูปย่อเก็บไว้ในแอป (A4)
+                when (repository.add(entity, sourceImage = state.imageUri)) {
                     is TransactionRepository.AddResult.Added -> summary.withSaved(amount)
                     TransactionRepository.AddResult.Duplicate -> summary.withDuplicate()
                 }

@@ -2,6 +2,7 @@ package com.chayakorn.sliptracker
 
 import android.app.Application
 import com.chayakorn.sliptracker.data.AppDatabase
+import com.chayakorn.sliptracker.data.ThumbnailStore
 import com.chayakorn.sliptracker.data.TransactionRepository
 
 /**
@@ -20,6 +21,6 @@ class SlipTrackerApp : Application() {
     val database: AppDatabase by lazy { AppDatabase.create(this) }
 
     val transactionRepository: TransactionRepository by lazy {
-        TransactionRepository(database.transactionDao())
+        TransactionRepository(database.transactionDao(), ThumbnailStore(this))
     }
 }
