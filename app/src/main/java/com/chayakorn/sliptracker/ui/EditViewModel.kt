@@ -1,0 +1,137 @@
+package com.chayakorn.sliptracker.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import com.chayakorn.sliptracker.SlipTrackerApp
+import com.chayakorn.sliptracker.data.TransactionEntity
+import com.chayakorn.sliptracker.domain.AmountInput
+import com.chayakorn.sliptracker.domain.UNCATEGORIZED
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+data class EditUiState(
+    val isLoading: Boolean = true,
+    val original: TransactionEntity? = null,   // ค่าเดิมในฐานข้อมูล (null = ยังโหลดไม่เสร็จ หรือไม่เจอ)
+    val notFound: Boolean = false,
+
+    val amountText: String = "",
+    val dateTime: LocalDateTime = LocalDateTime.now(),
+    val category: String? = null,
+    val note: String = "",
+
+    val isWorking: Boolean = false,            // กำลังบันทึก/ลบ
+    val error: String? = null,
+    val finishedMessage: String? = null,       // ไม่ null = เสร็จแล้ว ปิดหน้าจอได้
+) {
+    val amount: Double? get() = AmountInput.parse(amountText)
+    val canSave: Boolean get() = original != null && !isWorking && amount != null
+}
+
+/**
+ * ViewModel ของหน้าแก้ไข/ลบรายการ
+ *
+ * SavedStateHandle = กล่องเก็บค่าที่ระบบส่งมาให้ ViewModel
+ * Navigation ใส่ argument ของ route (เช่น id จาก "edit/5") ไว้ในนี้ให้อัตโนมัติ
+ * และค่าในนี้รอดแม้ระบบปิดแอปทิ้งตอนอยู่เบื้องหลัง (process death)
+ */
+class EditViewModel(
+    application: Application,
+    savedStateHandle: SavedStateHandle,
+) : AndroidViewModel(application) {
+
+    private val repository = (application as SlipTrackerApp).transactionRepository
+
+    // checkNotNull = ถ้าไม่มี id แปลว่าเรียกหน้านี้ผิดวิธี ให้ crash พร้อมข้อความชัด ๆ ดีกว่าทำงานผิดเงียบ ๆ
+    private val id: Long = checkNotNull(savedStateHandle[ARG_ID]) { "EditViewModel ต้องมี argument \"$ARG_ID\"" }
+
+    private val _uiState = MutableStateFlow(EditUiState())
+    val uiState: StateFlow<EditUiState> = _uiState.asStateFlow()
+
+    /** init = รันตอนสร้าง ViewModel (เหมือน constructor body ใน C#): โหลดรายการจากฐานข้อมูล */
+    init {
+        viewModelScope.launch {
+            val tx = repository.findById(id)
+            _uiState.value = if (tx == null) {
+                EditUiState(isLoading = false, notFound = true)
+            } else {
+                EditUiState(
+                    isLoading = false,
+                    original = tx,
+                    amountText = AmountInput.formatForInput(tx.amount),
+                    dateTime = tx.txnTime.toLocalDateTime(),
+                    // "ไม่ระบุ" ไม่มีชิปให้เลือก จึงแปลงเป็น null (ไม่มีชิปไหนถูกเลือก)
+                    category = tx.category.takeIf { it != UNCATEGORIZED },
+                    note = tx.note.orEmpty(),
+                )
+            }
+        }
+    }
+
+    fun onAmountChange(text: String) = _uiState.update { it.copy(amountText = text) }
+
+    fun onDateChange(date: LocalDate) = _uiState.update { it.copy(dateTime = date.atTime(it.dateTime.toLocalTime())) }
+
+    fun onTimeChange(hour: Int, minute: Int) =
+        _uiState.update { it.copy(dateTime = it.dateTime.withHour(hour).withMinute(minute)) }
+
+    fun onCategoryClick(category: String) =
+        _uiState.update { it.copy(category = if (it.category == category) null else category) }
+
+    fun onNoteChange(text: String) = _uiState.update { it.copy(note = text) }
+
+    fun onSave() {
+        val state = _uiState.value
+        if (!state.canSave) return
+        val original = state.original ?: return
+        val amount = state.amount ?: return
+
+        // copy() = สร้างก้อนใหม่จากของเดิม เปลี่ยนเฉพาะฟิลด์ที่แก้ (id, slipKey, imageUri ฯลฯ คงเดิม)
+        val updated = original.copy(
+            amount = amount,
+            txnTime = state.dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            category = state.category ?: UNCATEGORIZED,
+            note = state.note.trim().ifEmpty { null },
+        )
+        runWork(successMessage = "แก้ไขแล้ว: ${AmountInput.formatForDisplay(amount)} บาท") {
+            repository.update(updated)
+        }
+    }
+
+    fun onDelete() {
+        val original = _uiState.value.original ?: return
+        runWork(successMessage = "ลบรายการ ${AmountInput.formatForDisplay(original.amount)} บาท แล้ว") {
+            repository.delete(original)
+        }
+    }
+
+    /** ทำงานกับฐานข้อมูล แล้วตั้ง finishedMessage ถ้าสำเร็จ หรือ error ถ้าไม่สำเร็จ */
+    private fun runWork(successMessage: String, work: suspend () -> Boolean) {
+        _uiState.update { it.copy(isWorking = true, error = null) }
+        viewModelScope.launch {
+            val ok = try {
+                work()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
+            }
+            _uiState.update {
+                if (ok) it.copy(isWorking = false, finishedMessage = successMessage)
+                else it.copy(isWorking = false, error = "ทำรายการไม่สำเร็จ (อาจถูกลบไปแล้ว)")
+            }
+        }
+    }
+
+    companion object {
+        const val ARG_ID = "id"
+    }
+}

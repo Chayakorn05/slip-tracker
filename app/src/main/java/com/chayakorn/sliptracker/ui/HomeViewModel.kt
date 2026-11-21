@@ -1,0 +1,70 @@
+package com.chayakorn.sliptracker.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.chayakorn.sliptracker.SlipTrackerApp
+import com.chayakorn.sliptracker.data.TransactionEntity
+import com.chayakorn.sliptracker.domain.TimeRange
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** ข้อมูลของหน้าแรก: รายการของวันนี้ */
+data class TodayUiState(
+    val date: LocalDate,
+    val items: List<TransactionEntity>,
+) {
+    /** sumOf = รวมค่าของทุกตัวใน list (เหมือน Sum ใน LINQ) */
+    val total: Double get() = items.sumOf { it.amount }
+}
+
+/**
+ * ViewModel ของหน้าแรก แยกจาก SlipViewModel (หน้าเพิ่มสลิป)
+ * แต่ละหน้าจอมี ViewModel ของตัวเอง ไฟล์จะไม่ใหญ่เกินไป และรับผิดชอบเรื่องเดียว
+ */
+class HomeViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repository = (application as SlipTrackerApp).transactionRepository
+
+    /**
+     * "วันนี้" ในรูป Flow: เช็กวันที่ทุก 30 วินาที แต่ส่งค่าออกไปเฉพาะตอนวันที่เปลี่ยน
+     * ทำไมไม่ใช้ LocalDate.now() ครั้งเดียว? ถ้าเปิดแอปค้างไว้ข้ามเที่ยงคืน
+     * หน้าแรกจะยังโชว์ยอดของเมื่อวาน
+     *
+     * flow { } = สร้าง Flow เองโดย emit() ค่าออกไปทีละตัว
+     * delay() ไม่บล็อก thread (ต่างจาก Thread.sleep) และหยุดเองเมื่อไม่มีใครฟังแล้ว
+     */
+    private val today: Flow<LocalDate> = flow {
+        while (true) {
+            emit(LocalDate.now())
+            delay(30_000)
+        }
+    }.distinctUntilChanged()  // ค่าเดิมซ้ำ = ไม่ส่งต่อ
+
+    /**
+     * flatMapLatest = ทุกครั้งที่วันที่เปลี่ยน ให้ "สลับ" ไปฟัง query ของวันใหม่ (และเลิกฟังของวันเก่า)
+     * map = แปลงรายการจากฐานข้อมูลเป็น TodayUiState
+     * null = ยังโหลดไม่เสร็จ
+     *
+     * stateIn = แปลง Flow เป็น StateFlow ที่หน้าจอ collect ได้
+     * WhileSubscribed(5000) = ฟังฐานข้อมูลเฉพาะตอนมีหน้าจอดูอยู่ และรอ 5 วินาทีก่อนหยุด
+     *   (หมุนจอใช้เวลาไม่ถึง 5 วิ จะได้ไม่ต้อง query ใหม่)
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val todayState: StateFlow<TodayUiState?> = today
+        .flatMapLatest { date ->
+            repository.observeRange(TimeRange.ofDay(date, ZoneId.systemDefault()))
+                .map { items -> TodayUiState(date, items) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+}

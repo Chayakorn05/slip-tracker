@@ -1,0 +1,21 @@
+# Gradle
+.gradle/
+build/
+.kotlin/
+
+# ตำแหน่ง Android SDK ของแต่ละเครื่อง (ไม่ต้องแชร์)
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# รูปสลิปจริงของผู้ใช้ (ข้อมูลการเงินส่วนตัว ห้าม commit)
+real-slips/
+
+# OS
+.DS_Store
+Thumbs.db

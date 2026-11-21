@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AndroidManifest.xml: "บัตรประจำตัว" ของแอป บอกระบบว่าแอปมีหน้าจออะไร ขอสิทธิ์อะไร -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+        หลักการของแอป: ประมวลผลในเครื่องทั้งหมด ไม่ส่งข้อมูลออกนอกมือถือ (CONCEPT หัวข้อ 1)
+
+        ML Kit พ่วง library ส่งสถิติการใช้งาน (com.google.android.datatransport) มาด้วย
+        ซึ่งเพิ่มสิทธิ์ INTERNET ให้แอปเราอัตโนมัติตอนรวม manifest (manifest merger)
+        tools:node="remove" = สั่งให้ "ลบ" สิทธิ์นี้ออกจาก manifest สุดท้าย ไม่ว่า library ไหนจะใส่มา
+        เมื่อแอปไม่มีสิทธิ์ INTERNET ระบบ Android จะไม่ยอมให้แอปเชื่อมต่อเน็ตเลย
+
+        ถ้าวันหลังต้องใช้เน็ตจริง (เช่น backup ขึ้น cloud) ต้องลบ 2 บรรทัดนี้ออก
+    -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+
+    <!-- android:name = คลาส Application ของเรา (สร้างฐานข้อมูลครั้งเดียวทั้งแอป) -->
+    <application
+        android:name=".SlipTrackerApp"
+        android:allowBackup="true"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.SlipTracker">
+
+        <!-- หน้าจอหลัก: exported=true เพราะต้องให้ launcher (หน้าโฮม) เปิดได้ -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <!-- intent-filter นี้ทำให้แอปมีไอคอนในหน้ารวมแอป และเปิดหน้านี้เป็นหน้าแรก -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

@@ -1,0 +1,117 @@
+package com.chayakorn.sliptracker.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.LocalDateTime
+
+class TxnTimeResolverTest {
+
+    private fun line(text: String) = OcrLine(text, 0, 0, 500, 40)
+
+    /** LocalDateTime แบบย่อ: dt(2026, 11, 20, 19, 43) */
+    private fun dt(y: Int, mo: Int, d: Int, h: Int, mi: Int) = LocalDateTime.of(y, mo, d, h, mi)
+
+    private val now = dt(2026, 11, 21, 20, 0)
+
+    // ข้อความ OCR จริงจากสลิปกรุงไทย: "20 พ.ย. 2569 - 19:43"
+    private val krungthaiDateLine = line("20 W.a. 2569- 19:43")
+
+    // ---------------------------------------------------------------------------------
+    // findSlipDate
+    // ---------------------------------------------------------------------------------
+
+    @Test
+    fun `Krungthai OCR date - day, Buddhist year and time, month unknown`() {
+        val date = TxnTimeResolver.findSlipDate(listOf(line("Suñnnsums"), krungthaiDateLine))
+        assertEquals(TxnTimeResolver.SlipDate(day = 20, month = null, year = 2026, hour = 19, minute = 43), date)
+    }
+
+    @Test
+    fun `English month with 2-digit year`() {
+        val date = TxnTimeResolver.findSlipDate(listOf(line("21 Nov 26 17:45")))
+        assertEquals(TxnTimeResolver.SlipDate(21, 11, 2026, 17, 45), date)
+    }
+
+    @Test
+    fun `English full month name with comma and 4-digit year`() {
+        val date = TxnTimeResolver.findSlipDate(listOf(line("5 March 2026, 08:05")))
+        assertEquals(TxnTimeResolver.SlipDate(5, 3, 2026, 8, 5), date)
+    }
+
+    @Test
+    fun `2-digit Buddhist year 69 becomes 2026`() {
+        val date = TxnTimeResolver.findSlipDate(listOf(line("20 W.u. 69 19:43")))
+        assertEquals(2026, date?.year)
+    }
+
+    @Test
+    fun `lines without a date return null`() {
+        val lines = listOf(line("50.00 Un"), line("XXX-X-XX123-4"), line("Ref 0123456789ABC"))
+        assertNull(TxnTimeResolver.findSlipDate(lines))
+    }
+
+    @Test
+    fun `impossible time is ignored`() {
+        assertNull(TxnTimeResolver.findSlipDate(listOf(line("20 W.a. 2569 25:99"))))
+    }
+
+    // ---------------------------------------------------------------------------------
+    // resolve
+    // ---------------------------------------------------------------------------------
+
+    @Test
+    fun `real Krungthai slip - month guessed from file time`() {
+        // เวลาไฟล์จริงของสลิปใบนี้: 21 พ.ย. 2026 18:52 (ไม่มี EXIF)
+        val fileTime = ImageTime(dt(2026, 11, 21, 18, 52), fromExif = false)
+        val result = TxnTimeResolver.resolve(listOf(krungthaiDateLine), fileTime, now)
+        assertEquals(ResolvedTime(dt(2026, 11, 20, 19, 43), TimeSource.SLIP_TEXT_MONTH_GUESSED), result)
+    }
+
+    @Test
+    fun `month guess uses now when there is no image time`() {
+        val result = TxnTimeResolver.resolve(listOf(krungthaiDateLine), imageTime = null, now = now)
+        assertEquals(dt(2026, 11, 20, 19, 43), result.dateTime)
+    }
+
+    @Test
+    fun `month guess never goes after the reference time`() {
+        // ไฟล์ถูกเซฟ 5 ธ.ค. → 20 ธ.ค. ยังไม่ถึง จึงต้องเป็น 20 พ.ย.
+        val fileTime = ImageTime(dt(2026, 12, 5, 9, 0), fromExif = false)
+        val result = TxnTimeResolver.resolve(listOf(krungthaiDateLine), fileTime, now)
+        assertEquals(dt(2026, 11, 20, 19, 43), result.dateTime)
+    }
+
+    @Test
+    fun `month guess skips months without that day`() {
+        // วันที่ 31 แต่ พ.ย. มีแค่ 30 วัน → ต้องถอยไป 31 ต.ค.
+        val result = TxnTimeResolver.resolve(listOf(line("31 W.a. 2569 10:00")), null, now)
+        assertEquals(dt(2026, 10, 31, 10, 0), result.dateTime)
+    }
+
+    @Test
+    fun `English date on slip wins over file time`() {
+        val fileTime = ImageTime(dt(2026, 11, 21, 17, 49), fromExif = false)
+        val result = TxnTimeResolver.resolve(listOf(line("21 Nov 26 17:45")), fileTime, now)
+        assertEquals(ResolvedTime(dt(2026, 11, 21, 17, 45), TimeSource.SLIP_TEXT), result)
+    }
+
+    @Test
+    fun `no date on slip - uses EXIF`() {
+        val exif = ImageTime(dt(2026, 11, 1, 12, 30), fromExif = true)
+        val result = TxnTimeResolver.resolve(listOf(line("50.00")), exif, now)
+        assertEquals(ResolvedTime(dt(2026, 11, 1, 12, 30), TimeSource.EXIF), result)
+    }
+
+    @Test
+    fun `no date on slip and no EXIF - uses file time`() {
+        val fileTime = ImageTime(dt(2026, 11, 1, 12, 30), fromExif = false)
+        val result = TxnTimeResolver.resolve(emptyList(), fileTime, now)
+        assertEquals(TimeSource.FILE_TIME, result.source)
+    }
+
+    @Test
+    fun `nothing at all - uses now`() {
+        assertEquals(ResolvedTime(now, TimeSource.NOW), TxnTimeResolver.resolve(emptyList(), null, now))
+    }
+}

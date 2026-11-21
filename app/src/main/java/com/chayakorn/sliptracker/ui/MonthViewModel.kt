@@ -1,0 +1,69 @@
+package com.chayakorn.sliptracker.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.chayakorn.sliptracker.SlipTrackerApp
+import com.chayakorn.sliptracker.data.CategoryTotal
+import com.chayakorn.sliptracker.data.DailyTotal
+import com.chayakorn.sliptracker.data.TransactionEntity
+import com.chayakorn.sliptracker.domain.TimeRange
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import java.time.YearMonth
+import java.time.ZoneId
+
+data class MonthUiState(
+    val month: YearMonth,
+    val dailyTotals: List<DailyTotal>,        // จาก SQL GROUP BY วัน
+    val categoryTotals: List<CategoryTotal>,  // จาก SQL GROUP BY หมวด
+    val items: List<TransactionEntity>,       // ทุกรายการของเดือน (ไว้แสดงใต้หัวข้อแต่ละวัน)
+) {
+    val total: Double get() = categoryTotals.sumOf { it.total }
+    val count: Int get() = categoryTotals.sumOf { it.count }
+
+    /**
+     * จัดกลุ่มรายการตามวัน key = "2026-11-21" (ตรงกับ DailyTotal.day ที่ SQL สร้าง)
+     * groupBy = แบ่ง list เป็น Map ตาม key (เหมือน GroupBy ใน LINQ) และลำดับในแต่ละกลุ่มยังเหมือนเดิม
+     */
+    val itemsByDay: Map<String, List<TransactionEntity>>
+        get() = items.groupBy { it.txnTime.toLocalDateTime().toLocalDate().toString() }
+}
+
+/** ViewModel ของหน้าสรุปเดือน */
+class MonthViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repository = (application as SlipTrackerApp).transactionRepository
+
+    /** เดือนที่กำลังดู เริ่มที่เดือนปัจจุบัน (อยู่ใน ViewModel จึงไม่หายตอนหมุนจอ) */
+    private val selectedMonth = MutableStateFlow(YearMonth.now())
+
+    /**
+     * เดือนเปลี่ยน → flatMapLatest สลับไปฟัง query ของเดือนใหม่
+     * combine = รวม Flow 3 ตัวเป็นตัวเดียว ทุกครั้งที่ตัวไหนส่งค่าใหม่ จะได้ MonthUiState ก้อนใหม่
+     * (ทั้ง 3 query มาจากตารางเดียวกัน แก้/ลบรายการแล้วทุกส่วนบนจออัปเดตพร้อมกัน)
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uiState: StateFlow<MonthUiState?> = selectedMonth
+        .flatMapLatest { month ->
+            val range = TimeRange.ofMonth(month, ZoneId.systemDefault())
+            combine(
+                repository.observeDailyTotals(range),
+                repository.observeCategoryTotals(range),
+                repository.observeRange(range),
+            ) { daily, categories, items ->
+                MonthUiState(month, daily, categories, items)
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun previousMonth() = selectedMonth.update { it.minusMonths(1) }
+
+    fun nextMonth() = selectedMonth.update { it.plusMonths(1) }
+}

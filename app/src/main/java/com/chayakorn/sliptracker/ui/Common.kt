@@ -1,0 +1,75 @@
+package com.chayakorn.sliptracker.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.chayakorn.sliptracker.data.TransactionEntity
+import com.chayakorn.sliptracker.domain.AmountInput
+import java.time.format.DateTimeFormatter
+
+private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+/**
+ * หัวหน้าจอ: ปุ่มกลับ + ชื่อหน้า
+ * (ใช้ข้อความแทนไอคอนลูกศร จะได้ไม่ต้องเพิ่ม library ไอคอน)
+ */
+@Composable
+fun ScreenHeader(title: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(onClick = onBack) { Text("‹ กลับ") }
+        Text(title, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+/**
+ * 1 แถวของรายการ: เวลา | หมวด + หมายเหตุ | ยอดเงิน
+ * ใช้ทั้งหน้าแรกและหน้าสรุปเดือน กดแล้วไปหน้าแก้ไข
+ */
+@Composable
+fun TransactionRow(tx: TransactionEntity, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)  // ทั้งแถวกดได้ (มี ripple effect ให้เอง)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = tx.txnTime.toLocalDateTime().format(TIME_FORMAT),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(tx.category, style = MaterialTheme.typography.bodyLarge)
+            if (!tx.note.isNullOrBlank()) {
+                Text(
+                    tx.note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Text(
+            text = AmountInput.formatForDisplay(tx.amount),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.End,
+        )
+    }
+}
