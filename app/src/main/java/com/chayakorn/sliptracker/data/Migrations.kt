@@ -63,3 +63,15 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_transactions_slipKey` ON `transactions` (`slipKey`)")
     }
 }
+
+/**
+ * เวอร์ชัน 2 → 3 (A4): เพิ่มคอลัมน์ `thumbnailFile` (ชื่อไฟล์รูปย่อ)
+ *
+ * "เพิ่ม" คอลัมน์ง่ายกว่า "แก้" คอลัมน์มาก: ALTER TABLE ADD COLUMN คำสั่งเดียว ไม่ต้องสร้างตารางใหม่
+ * แถวเดิมทุกแถวจะได้ค่า NULL ในคอลัมน์ใหม่ (รายการเก่าจึง "ไม่มีรูปย่อ")
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `transactions` ADD COLUMN `thumbnailFile` TEXT")
+    }
+}

@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,6 +78,26 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate2To3_addsEmptyThumbnailColumnAndKeepsData() {
+        helper.createDatabase(dbName, 2).use { db ->
+            db.execSQL(
+                "INSERT INTO transactions (id, slipKey, txnTime, amountSatang, category, receiver, note, imageUri, createdAt) " +
+                    "VALUES (1, 'qr:A', 1000, 5050, 'อาหาร', NULL, 'n', 'content://x', 99)",
+            )
+        }
+
+        helper.runMigrationsAndValidate(dbName, 3, true, MIGRATION_2_3).use { db ->
+            db.query("SELECT amountSatang, slipKey, imageUri, thumbnailFile FROM transactions").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(5050L, c.getLong(0))
+                assertEquals("qr:A", c.getString(1))
+                assertEquals("content://x", c.getString(2))
+                assertTrue(c.isNull(3))  // รายการเก่า: ยังไม่มีรูปย่อ
+            }
+        }
+    }
+
+    @Test
     fun migratedDatabase_opensWithRoomAndDaoWorks() = runBlocking {
         helper.createDatabase(dbName, 1).use { db -> insertV1(db, 7, "qr:Z", 89.0) }
 
@@ -87,7 +108,9 @@ class MigrationTest {
             .build()
         try {
             val dao = db.transactionDao()
+            // ผ่านทั้ง 1→2 และ 2→3: ยอดแปลงเป็นสตางค์ และยังไม่มีรูปย่อ
             assertEquals(8900L, dao.findBySlipKey("qr:Z")!!.amountSatang)
+            assertNull(dao.findBySlipKey("qr:Z")!!.thumbnailFile)
             assertNull(dao.findBySlipKey("qr:missing"))
         } finally {
             db.close()

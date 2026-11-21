@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -21,6 +22,7 @@ import java.time.ZoneId
 data class EditUiState(
     val isLoading: Boolean = true,
     val original: TransactionEntity? = null,   // ค่าเดิมในฐานข้อมูล (null = ยังโหลดไม่เสร็จ หรือไม่เจอ)
+    val thumbnail: File? = null,               // รูปย่อของสลิปที่เก็บไว้ในแอป (A4) null = ไม่มี
     val notFound: Boolean = false,
 
     val amountText: String = "",
@@ -69,6 +71,7 @@ class EditViewModel(
                 EditUiState(
                     isLoading = false,
                     original = tx,
+                    thumbnail = repository.thumbnailOf(tx),
                     amountText = if (hasDraft) savedStateHandle[KEY_AMOUNT] ?: "" else AmountInput.formatForInput(tx.amountSatang),
                     dateTime = savedStateHandle.get<String>(KEY_DATE_TIME)?.takeIf { hasDraft }?.let(LocalDateTime::parse)
                         ?: tx.txnTime.toLocalDateTime(),

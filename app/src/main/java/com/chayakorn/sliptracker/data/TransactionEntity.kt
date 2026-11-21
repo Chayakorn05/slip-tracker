@@ -27,4 +27,7 @@ data class TransactionEntity(
     val note: String? = null,
     val imageUri: String? = null, // Uri จาก Photo Picker เป็นสิทธิ์ชั่วคราว อาจเปิดไม่ได้ภายหลัง
     val createdAt: Long = System.currentTimeMillis(),
+    // A4 (version 3): ชื่อไฟล์รูปย่อใน filesDir/thumbnails/ (null = ไม่มี เช่น รายการที่บันทึกก่อนมีฟีเจอร์นี้)
+    // ต้องอยู่ท้ายสุด เพราะ ALTER TABLE ADD COLUMN ของ SQLite เพิ่มคอลัมน์ต่อท้ายตารางเสมอ
+    val thumbnailFile: String? = null,
 )

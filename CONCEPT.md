@@ -12,7 +12,7 @@
 
 - **ผู้ใช้:** เจ้าของเครื่องคนเดียว ใช้ติดตามรายจ่ายของตัวเอง (ไม่ใช่ระบบร้านค้าตรวจสลิปลูกค้า)
 - **หลักการ:** ประมวลผลทั้งหมด **ในเครื่อง** ไม่ส่งรูปหรือข้อมูลออกนอกมือถือ ไม่ใช้ API ภายนอก ไม่มีค่าใช้จ่าย
-  - บังคับในระดับระบบแล้ว: แอป **ไม่มีสิทธิ์ INTERNET** (ดูหัวข้อ 2)
+  - บังคับในระดับระบบแล้ว: แอป **ไม่มีสิทธิ์ INTERNET** (ดูหัวข้อ 2) และ **ปิด Auto Backup** ขึ้น Google Drive
 - **ไม่ต้องตรวจว่าสลิปจริงหรือปลอม** เพราะเป็นสลิปที่ผู้ใช้โอนเอง
 
 ```
@@ -117,6 +117,7 @@ data class TransactionEntity(
     val note: String? = null,
     val imageUri: String? = null, // URI ของรูปต้นฉบับ (อาจหมดอายุ ดูหัวข้อ 8)
     val createdAt: Long = System.currentTimeMillis(),
+    val thumbnailFile: String? = null, // ชื่อไฟล์รูปย่อใน filesDir/thumbnails/ (v3)
 )
 ```
 
@@ -131,6 +132,7 @@ data class TransactionEntity(
 |---|---|---|
 | 1 | MVP: `amount REAL` (บาท, `Double`) | - |
 | 2 | B3: `amountSatang INTEGER` (สตางค์, `Long`) เพราะ `Double` บวกทศนิยมแล้วคลาด (0.1 × 10 ≠ 1.0) | `MIGRATION_1_2`: สร้างตารางใหม่ → คัดลอกด้วย `CAST(ROUND(amount * 100) AS INTEGER)` → สลับตาราง → สร้าง index ใหม่ |
+| 3 | A4: `thumbnailFile TEXT` (ชื่อไฟล์รูปย่อ) | `MIGRATION_2_3`: `ALTER TABLE ... ADD COLUMN` (รายการเก่าได้ค่า NULL = ไม่มีรูป) |
 
 - โครงสร้างแต่ละเวอร์ชันอยู่ใน `app/schemas/` (Room Gradle plugin สร้างให้ ต้อง commit)
 - `MigrationTest` ทดสอบด้วย `MigrationTestHelper` และทดสอบอัปเกรดแอปทับข้อมูลจริงบน emulator แล้ว ยอดตรงเดิมทุกรายการ
@@ -186,8 +188,8 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 ```
 
 ### Test
-- **Unit test (รันบนคอม):** 50 ข้อ ใน `app/src/test` → `.\gradlew.bat :app:testDebugUnitTest` (GitHub Actions รันให้ทุก PR)
-- **Instrumented test (รันบน emulator):** 9 ข้อ (DAO 7 + Migration 2) ใน `app/src/androidTest` → `.\gradlew.bat :app:connectedDebugAndroidTest`
+- **Unit test (รันบนคอม):** 56 ข้อ ใน `app/src/test` → `.\gradlew.bat :app:testDebugUnitTest` (GitHub Actions รันให้ทุก PR)
+- **Instrumented test (รันบน emulator):** 13 ข้อ (DAO 7 + Migration 3 + รูปย่อ 3) ใน `app/src/androidTest` → `.\gradlew.bat :app:connectedDebugAndroidTest`
   (Gradle จะถอนแอปออกแล้วติดตั้งใหม่ ข้อมูลในแอปบน emulator จะหาย)
 
 ---
@@ -255,10 +257,13 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 | #2 | GitHub Actions รัน unit test, `.gitattributes` (`gradlew` เป็น LF และ executable), README พร้อมภาพหน้าจอ |
 | #3 | **Process death:** คิวสลิป ค่าในฟอร์ม และผลสรุป เก็บใน `SavedStateHandle` ทดสอบด้วย `adb shell am kill` แล้ว (พบว่าสิทธิ์อ่านรูปของ Photo Picker ยังอยู่หลัง process death บน Android 16) |
 | #4 | **เงินเป็นสตางค์ (`Long`)** + Room migration 1→2 + `MigrationTest` |
+| A4 | **ปิด Android Auto Backup** (`allowBackup="false"`): ระบบเคยสำรองฐานข้อมูลและรูปย่อขึ้น Google Drive ได้ ซึ่งขัดกับหลัก "ไม่ส่งข้อมูลออกนอกมือถือ" ตรวจแล้วด้วย `bmgr backupnow` → "Backup is not allowed" |
+| A4 | **เก็บรูปย่อของสลิปในแอป** (ด้านยาว ≤ 1280 px, JPEG ~60 KB) แสดงในหน้าแก้ไข ลบรายการแล้วลบรูปด้วย ทดสอบแล้วว่าลบรูปต้นฉบับในคลังรูปทิ้ง ก็ยังเปิดดูสลิปได้ |
 
 ### ยังเหลือ
 - **ทดสอบบนมือถือจริง** และกับสลิปธนาคารอื่น (KBank, SCB ฯลฯ) แล้วเพิ่ม test case
-- **imageUri อาจหมดอายุ** → ถ้าจะแสดงรูปสลิปย้อนหลัง ต้องคัดลอกรูปย่อเก็บในแอป
+- **รายการที่บันทึกก่อน A4 ไม่มีรูปย่อ** (สร้างย้อนหลังไม่ได้ ถ้ารูปต้นฉบับเปิดไม่ได้แล้ว)
+- **ไม่มี backup ขึ้น cloud แล้ว (ตั้งใจ):** เปลี่ยนเครื่องหรือล้างเครื่องแล้วข้อมูลไม่ตามมา (ยกเว้นย้ายแบบเครื่องต่อเครื่องบน Android 12+) → ทำ C1 export/backup เป็นไฟล์
 - **hash ไฟล์กันซ้ำได้เฉพาะไฟล์ที่เหมือนกันทุก byte** รูปเดียวกันที่ถูกบีบอัดใหม่ (ส่งผ่าน LINE) จะได้ hash ต่างกัน (สลิปที่มี QR ไม่มีปัญหานี้)
 - **การเดาเดือน** อาจผิดถ้าเซฟสลิปไว้นานเกิน 1 เดือนแล้วค่อยเพิ่ม หรือเวลาไฟล์เพี้ยน
 - **อ่านวันที่บนสลิปได้เฉพาะเมื่อวันที่กับเวลาอยู่บรรทัดเดียวกันใน OCR**
