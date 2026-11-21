@@ -66,7 +66,7 @@ fun TransactionRow(tx: TransactionEntity, onClick: () -> Unit, modifier: Modifie
             }
         }
         Text(
-            text = AmountInput.formatForDisplay(tx.amount),
+            text = AmountInput.formatForDisplay(tx.amountSatang),
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.End,

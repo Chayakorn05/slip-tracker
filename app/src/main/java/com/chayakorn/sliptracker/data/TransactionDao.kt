@@ -11,14 +11,14 @@ import kotlinx.coroutines.flow.Flow
 /** ผลรวมของ 1 วัน (จาก GROUP BY) ชื่อ property ต้องตรงกับชื่อคอลัมน์ใน SELECT (AS ...) */
 data class DailyTotal(
     val day: String,    // "2026-11-21"
-    val total: Double,
+    val totalSatang: Long,
     val count: Int,
 )
 
 /** ผลรวมของ 1 หมวด (จาก GROUP BY) */
 data class CategoryTotal(
     val category: String,
-    val total: Double,
+    val totalSatang: Long,
     val count: Int,
 )
 
@@ -76,7 +76,7 @@ interface TransactionDao {
     @Query(
         """
         SELECT strftime('%Y-%m-%d', txnTime / 1000, 'unixepoch', 'localtime') AS day,
-               SUM(amount) AS total,
+               SUM(amountSatang) AS totalSatang,
                COUNT(*) AS count
         FROM transactions
         WHERE txnTime >= :start AND txnTime < :end
@@ -89,11 +89,11 @@ interface TransactionDao {
     /** ยอดรวมแยกตามหมวดในช่วงเวลา (มากสุดอยู่บน) */
     @Query(
         """
-        SELECT category, SUM(amount) AS total, COUNT(*) AS count
+        SELECT category, SUM(amountSatang) AS totalSatang, COUNT(*) AS count
         FROM transactions
         WHERE txnTime >= :start AND txnTime < :end
         GROUP BY category
-        ORDER BY total DESC
+        ORDER BY totalSatang DESC
         """,
     )
     fun observeCategoryTotals(start: Long, end: Long): Flow<List<CategoryTotal>>

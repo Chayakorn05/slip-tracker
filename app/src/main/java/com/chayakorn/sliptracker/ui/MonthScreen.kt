@@ -79,7 +79,7 @@ fun MonthScreen(
             contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            item { MonthTotalCard(total = current.total, count = current.count) }
+            item { MonthTotalCard(totalSatang = current.totalSatang, count = current.count) }
 
             if (current.count == 0) {
                 item {
@@ -93,7 +93,7 @@ fun MonthScreen(
             }
 
             item { SectionTitle("แยกตามหมวด") }
-            items(current.categoryTotals, key = { "cat-${it.category}" }) { CategoryRow(it, current.total) }
+            items(current.categoryTotals, key = { "cat-${it.category}" }) { CategoryRow(it, current.totalSatang) }
 
             item { SectionTitle("แยกรายวัน") }
             val itemsByDay = current.itemsByDay
@@ -109,7 +109,7 @@ fun MonthScreen(
 }
 
 @Composable
-private fun MonthTotalCard(total: Double, count: Int) {
+private fun MonthTotalCard(totalSatang: Long, count: Int) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
@@ -117,7 +117,7 @@ private fun MonthTotalCard(total: Double, count: Int) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("ใช้ไปเดือนนี้", style = MaterialTheme.typography.titleSmall)
             Text(
-                "${AmountInput.formatForDisplay(total)} บาท",
+                "${AmountInput.formatForDisplay(totalSatang)} บาท",
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
             )
@@ -133,8 +133,9 @@ private fun SectionTitle(text: String) {
 
 /** 1 หมวด: ชื่อ, จำนวน, ยอด, และสัดส่วน % ของทั้งเดือน */
 @Composable
-private fun CategoryRow(item: CategoryTotal, monthTotal: Double) {
-    val percent = if (monthTotal > 0) item.total / monthTotal * 100 else 0.0
+private fun CategoryRow(item: CategoryTotal, monthTotalSatang: Long) {
+    // แปลงเป็น Double เฉพาะตอนคำนวณ % เพื่อแสดงผล (ไม่ได้เก็บค่านี้ จึงไม่มีปัญหาเรื่องคลาดเคลื่อนสะสม)
+    val percent = if (monthTotalSatang > 0) item.totalSatang.toDouble() / monthTotalSatang * 100 else 0.0
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -146,7 +147,7 @@ private fun CategoryRow(item: CategoryTotal, monthTotal: Double) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(end = 12.dp),
         )
-        Text(AmountInput.formatForDisplay(item.total), fontWeight = FontWeight.SemiBold)
+        Text(AmountInput.formatForDisplay(item.totalSatang), fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -163,6 +164,6 @@ private fun DayHeader(day: DailyTotal) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("$label · ${day.count} รายการ", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-        Text(AmountInput.formatForDisplay(day.total), style = MaterialTheme.typography.labelLarge)
+        Text(AmountInput.formatForDisplay(day.totalSatang), style = MaterialTheme.typography.labelLarge)
     }
 }

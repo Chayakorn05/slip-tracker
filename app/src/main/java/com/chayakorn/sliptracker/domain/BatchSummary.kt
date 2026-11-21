@@ -7,18 +7,18 @@ package com.chayakorn.sliptracker.domain
  */
 data class BatchSummary(
     val saved: Int = 0,
-    val savedTotal: Double = 0.0,
+    val savedTotalSatang: Long = 0,
     val skipped: Int = 0,
     val duplicates: Int = 0,
 ) {
-    fun withSaved(amount: Double) = copy(saved = saved + 1, savedTotal = savedTotal + amount)
+    fun withSaved(amountSatang: Long) = copy(saved = saved + 1, savedTotalSatang = savedTotalSatang + amountSatang)
     fun withSkipped() = copy(skipped = skipped + 1)
     fun withDuplicate() = copy(duplicates = duplicates + 1)
 
     /** ข้อความสรุปสำหรับแสดงที่หน้าแรก (แสดงเฉพาะส่วนที่มีจำนวนมากกว่า 0) */
     fun toMessage(): String {
         val parts = buildList {
-            if (saved > 0) add("บันทึก $saved ใบ (รวม ${AmountInput.formatForDisplay(savedTotal)} บาท)")
+            if (saved > 0) add("บันทึก $saved ใบ (รวม ${AmountInput.formatForDisplay(savedTotalSatang)} บาท)")
             if (skipped > 0) add("ข้าม $skipped")
             if (duplicates > 0) add("ซ้ำ $duplicates (บันทึกไว้แล้ว)")
         }

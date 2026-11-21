@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.application)  // ทำให้ module นี้ build เป็นแอป Android (.apk)
     alias(libs.plugins.kotlin.compose)       // Compose compiler: แปลง @Composable ให้ทำงานได้
     alias(libs.plugins.ksp)                  // KSP: อ่าน annotation ของ Room (@Entity, @Dao) แล้วสร้างโค้ด SQL ให้
+    alias(libs.plugins.room)                 // Room Gradle plugin: จัดการไฟล์ schema สำหรับ migration
     // หมายเหตุ: AGP 9 มี Kotlin ในตัวแล้ว จึงไม่ต้องใส่ plugin org.jetbrains.kotlin.android
 }
 
@@ -41,6 +42,12 @@ android {
     buildFeatures {
         compose = true
     }
+}
+
+// Room จะเขียนโครงสร้างตารางของแต่ละเวอร์ชันเป็นไฟล์ JSON ไว้ที่ app/schemas/
+// ต้อง commit ไฟล์เหล่านี้ เพราะ migration test ใช้เทียบว่าฐานข้อมูลเวอร์ชันเก่าหน้าตาเป็นอย่างไร
+room {
+    schemaDirectory("$projectDir/schemas")
 }
 
 dependencies {
@@ -85,4 +92,15 @@ dependencies {
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.room.testing)  // MigrationTestHelper: ทดสอบ migration
+
+    // constraints = ไม่ได้เพิ่ม library ใหม่ แค่บอกว่า "ถ้ามี library นี้ ต้องใช้เวอร์ชันอย่างน้อยเท่านี้"
+    // ปัญหา: แอปได้ kotlinx-serialization-core 1.7.3 มาจาก Navigation และ AGP บังคับให้ test ใช้เวอร์ชันเดียวกับแอป
+    // แต่ room-testing ต้องใช้ kotlinx-serialization-json 1.8.1 ซึ่งต้องคู่กับ core 1.8.1
+    // ถ้าไม่ยกเวอร์ชัน MigrationTest จะ crash ด้วย AbstractMethodError ตอนอ่านไฟล์ schema JSON
+    constraints {
+        implementation(libs.kotlinx.serialization.core) {
+            because("room-testing 2.8.5 ต้องใช้ kotlinx-serialization 1.8.1 แต่แอปได้ 1.7.3 มาจาก Navigation")
+        }
+    }
 }

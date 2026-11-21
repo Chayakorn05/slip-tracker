@@ -25,7 +25,7 @@ data class TodayUiState(
     val items: List<TransactionEntity>,
 ) {
     /** sumOf = รวมค่าของทุกตัวใน list (เหมือน Sum ใน LINQ) */
-    val total: Double get() = items.sumOf { it.amount }
+    val totalSatang: Long get() = items.sumOf { it.amountSatang }
 }
 
 /**

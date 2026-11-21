@@ -20,6 +20,7 @@ ksp = "2.3.14"                 # Kotlin Symbol Processing: สร้างโค
 androidxTestRunner = "1.7.0"   # ตัวรัน test บนเครื่อง Android (src/androidTest)
 androidxTestExtJunit = "1.3.0"
 navigation = "2.10.2"          # Navigation Compose: สลับหน้าจอ
+kotlinxSerialization = "1.8.1" # ไม่ได้ใช้ตรง ๆ: ใช้บังคับเวอร์ชันให้ตรงกับที่ room-testing ต้องการ (ดู app/build.gradle.kts)
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -43,6 +44,8 @@ kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "ko
 androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
 androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
+kotlinx-serialization-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-core", version.ref = "kotlinxSerialization" }
+androidx-room-testing ={ group = "androidx.room", name = "room-testing", version.ref = "room" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigation" }
 androidx-test-runner ={ group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
 androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }
@@ -51,3 +54,4 @@ androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+room = { id = "androidx.room", version.ref = "room" }

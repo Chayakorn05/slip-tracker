@@ -32,8 +32,9 @@ data class EditUiState(
     val error: String? = null,
     val finishedMessage: String? = null,       // ไม่ null = เสร็จแล้ว ปิดหน้าจอได้
 ) {
-    val amount: Double? get() = AmountInput.parse(amountText)
-    val canSave: Boolean get() = original != null && !isWorking && amount != null
+    /** ยอดเงินหน่วยสตางค์ที่แปลงจากช่องกรอก (null = ข้อความใช้ไม่ได้) */
+    val amountSatang: Long? get() = AmountInput.parse(amountText)
+    val canSave: Boolean get() = original != null && !isWorking && amountSatang != null
 }
 
 /**
@@ -68,7 +69,7 @@ class EditViewModel(
                 EditUiState(
                     isLoading = false,
                     original = tx,
-                    amountText = if (hasDraft) savedStateHandle[KEY_AMOUNT] ?: "" else AmountInput.formatForInput(tx.amount),
+                    amountText = if (hasDraft) savedStateHandle[KEY_AMOUNT] ?: "" else AmountInput.formatForInput(tx.amountSatang),
                     dateTime = savedStateHandle.get<String>(KEY_DATE_TIME)?.takeIf { hasDraft }?.let(LocalDateTime::parse)
                         ?: tx.txnTime.toLocalDateTime(),
                     // "ไม่ระบุ" ไม่มีชิปให้เลือก จึงแปลงเป็น null (ไม่มีชิปไหนถูกเลือก)
@@ -105,11 +106,11 @@ class EditViewModel(
         val state = _uiState.value
         if (!state.canSave) return
         val original = state.original ?: return
-        val amount = state.amount ?: return
+        val amount = state.amountSatang ?: return
 
         // copy() = สร้างก้อนใหม่จากของเดิม เปลี่ยนเฉพาะฟิลด์ที่แก้ (id, slipKey, imageUri ฯลฯ คงเดิม)
         val updated = original.copy(
-            amount = amount,
+            amountSatang = amount,
             txnTime = state.dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
             category = state.category ?: UNCATEGORIZED,
             note = state.note.trim().ifEmpty { null },
@@ -121,7 +122,7 @@ class EditViewModel(
 
     fun onDelete() {
         val original = _uiState.value.original ?: return
-        runWork(successMessage = "ลบรายการ ${AmountInput.formatForDisplay(original.amount)} บาท แล้ว") {
+        runWork(successMessage = "ลบรายการ ${AmountInput.formatForDisplay(original.amountSatang)} บาท แล้ว") {
             repository.delete(original)
         }
     }

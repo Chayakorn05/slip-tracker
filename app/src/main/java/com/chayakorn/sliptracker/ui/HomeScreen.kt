@@ -133,7 +133,7 @@ private fun TodayTotalCard(today: TodayUiState?) {
                 style = MaterialTheme.typography.titleSmall,
             )
             Text(
-                text = today?.let { "${AmountInput.formatForDisplay(it.total)} บาท" } ?: "-",
+                text = today?.let { "${AmountInput.formatForDisplay(it.totalSatang)} บาท" } ?: "-",
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
             )
@@ -182,8 +182,8 @@ private fun HomeContentPreview() {
             today = TodayUiState(
                 date = today,
                 items = listOf(
-                    TransactionEntity(id = 2, slipKey = "b", txnTime = millis(17, 45), amount = 1250.0, category = "เดินทาง"),
-                    TransactionEntity(id = 1, slipKey = "a", txnTime = millis(13, 20), amount = 45.0, category = "อาหาร", note = "ข้าวมันไก่"),
+                    TransactionEntity(id = 2, slipKey = "b", txnTime = millis(17, 45), amountSatang = 125000L, category = "เดินทาง"),
+                    TransactionEntity(id = 1, slipKey = "a", txnTime = millis(13, 20), amountSatang = 4500L, category = "อาหาร", note = "ข้าวมันไก่"),
                 ),
             ),
             message = null,

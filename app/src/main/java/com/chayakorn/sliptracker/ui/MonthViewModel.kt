@@ -25,7 +25,7 @@ data class MonthUiState(
     val categoryTotals: List<CategoryTotal>,  // จาก SQL GROUP BY หมวด
     val items: List<TransactionEntity>,       // ทุกรายการของเดือน (ไว้แสดงใต้หัวข้อแต่ละวัน)
 ) {
-    val total: Double get() = categoryTotals.sumOf { it.total }
+    val totalSatang: Long get() = categoryTotals.sumOf { it.totalSatang }
     val count: Int get() = categoryTotals.sumOf { it.count }
 
     /**

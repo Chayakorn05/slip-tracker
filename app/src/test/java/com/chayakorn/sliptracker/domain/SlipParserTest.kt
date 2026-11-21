@@ -23,9 +23,9 @@ class SlipParserTest {
     private fun line(text: String, height: Int, top: Int = 0) =
         OcrLine(text = text, left = 0, top = top, right = 500, bottom = top + height)
 
-    /** ยอดเงินเทียบแบบ Double ต้องมี delta (ค่าคลาดเคลื่อนที่ยอมได้) เพราะทศนิยมของ Double ไม่แม่น 100% */
-    private fun assertAmount(expected: Double, actual: Double?) =
-        assertEquals(expected, actual!!, 0.001)
+    /** ยอดเงินเป็นสตางค์ (Long) เทียบตรง ๆ ได้เลย ไม่ต้องมี delta เหมือน Double */
+    private fun assertAmount(expected: Long, actual: Long?) =
+        assertEquals(expected, actual)
 
     // ---------------------------------------------------------------------------------
     // สลิปจริง
@@ -62,13 +62,13 @@ class SlipParserTest {
 
     @Test
     fun `real Krungthai slip - finds 50,00 not the taller icon or Thai text`() {
-        assertAmount(50.0, SlipParser.parseAmount(krungthaiSlip50))
+        assertAmount(5000L, SlipParser.parseAmount(krungthaiSlip50))
     }
 
     @Test
     fun `real Krungthai slip - only candidate is 50 after dropping fee 0,00`() {
-        val values = SlipParser.findAmountCandidates(krungthaiSlip50).map { it.value }
-        assertEquals(listOf(50.0), values)
+        val values = SlipParser.findAmountCandidates(krungthaiSlip50).map { it.satang }
+        assertEquals(listOf(5000L), values)
     }
 
     // ---------------------------------------------------------------------------------
@@ -84,7 +84,7 @@ class SlipParserTest {
             line("1,250.00", 86),
             line("Fee 0.00", 27),
         )
-        assertAmount(1250.0, SlipParser.parseAmount(lines))
+        assertAmount(125000L, SlipParser.parseAmount(lines))
     }
 
     @Test
@@ -96,7 +96,7 @@ class SlipParserTest {
             line("45.00", 72),
             line("Fee 0.00", 27),
         )
-        assertAmount(45.0, SlipParser.parseAmount(lines))
+        assertAmount(4500L, SlipParser.parseAmount(lines))
     }
 
     // ---------------------------------------------------------------------------------
@@ -131,7 +131,7 @@ class SlipParserTest {
             line("Balance 9,999.00", 30),
             line("120.00", 80),
         )
-        assertAmount(120.0, SlipParser.parseAmount(lines))
+        assertAmount(12000L, SlipParser.parseAmount(lines))
     }
 
     @Test
@@ -140,22 +140,22 @@ class SlipParserTest {
             line("80.00", 50),
             line("300.00", 50),
         )
-        assertAmount(300.0, SlipParser.parseAmount(lines))
+        assertAmount(30000L, SlipParser.parseAmount(lines))
     }
 
     @Test
     fun `comma without decimals is an amount`() {
-        assertAmount(1250.0, SlipParser.parseAmount(listOf(line("1,250", 60))))
+        assertAmount(125000L, SlipParser.parseAmount(listOf(line("1,250", 60))))
     }
 
     @Test
     fun `amount with text around it in the same line`() {
-        assertAmount(50.0, SlipParser.parseAmount(listOf(line("Amount 50.00 THB", 60))))
+        assertAmount(5000L, SlipParser.parseAmount(listOf(line("Amount 50.00 THB", 60))))
     }
 
     @Test
     fun `big amount with several commas`() {
-        assertAmount(1234567.89, SlipParser.parseAmount(listOf(line("1,234,567.89", 60))))
+        assertAmount(123456789L, SlipParser.parseAmount(listOf(line("1,234,567.89", 60))))
     }
 
     @Test
@@ -166,8 +166,8 @@ class SlipParserTest {
                 line("123456789.00", 60),
                 line("1,250.00", 60),
             ),
-        ).map { it.value }
-        assertEquals(listOf(1250.0), values)
+        ).map { it.satang }
+        assertEquals(listOf(125000L), values)
     }
 
     @Test
@@ -178,7 +178,7 @@ class SlipParserTest {
 
     @Test
     fun `several amounts in one line - fee dropped`() {
-        val values = SlipParser.findAmountCandidates(listOf(line("50.00 / 0.00", 60))).map { it.value }
-        assertEquals(listOf(50.0), values)
+        val values = SlipParser.findAmountCandidates(listOf(line("50.00 / 0.00", 60))).map { it.satang }
+        assertEquals(listOf(5000L), values)
     }
 }
