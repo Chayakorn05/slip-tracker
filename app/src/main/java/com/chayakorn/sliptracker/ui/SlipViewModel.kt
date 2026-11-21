@@ -70,14 +70,15 @@ data class SlipUiState(
     val finished: Boolean = false,
     val message: String? = null,
 ) {
-    val amount: Double? get() = AmountInput.parse(amountText)
+    /** ยอดเงินหน่วยสตางค์ที่แปลงจากช่องกรอก (null = ข้อความใช้ไม่ได้) */
+    val amountSatang: Long? get() = AmountInput.parse(amountText)
 
     /** ยังมีใบถัดไปในคิวไหม (ใช้เปลี่ยนข้อความปุ่ม) */
     val hasNext: Boolean get() = queuePosition < queueSize
 
     val canSave: Boolean
         get() = !isProcessing && !isSaving && alreadySaved == null &&
-            slipKey != null && amount != null && dateTime != null
+            slipKey != null && amountSatang != null && dateTime != null
 }
 
 /** ค่าในฟอร์มที่ผู้ใช้แก้ไว้ เก็บไว้เติมกลับหลังแอปถูกระบบปิดทิ้ง */
@@ -165,7 +166,7 @@ class SlipViewModel(
         savedState[KEY_QUEUE] = ArrayList(queue)  // ต้องเป็น ArrayList ถึงจะใส่ Bundle ได้
         savedState[KEY_INDEX] = currentIndex
         savedState[KEY_SUM_SAVED] = summary.saved
-        savedState[KEY_SUM_TOTAL] = summary.savedTotal
+        savedState[KEY_SUM_TOTAL] = summary.savedTotalSatang
         savedState[KEY_SUM_SKIPPED] = summary.skipped
         savedState[KEY_SUM_DUPLICATES] = summary.duplicates
     }
@@ -192,7 +193,7 @@ class SlipViewModel(
         currentIndex = index
         summary = BatchSummary(
             saved = savedState[KEY_SUM_SAVED] ?: 0,
-            savedTotal = savedState[KEY_SUM_TOTAL] ?: 0.0,
+            savedTotalSatang = savedState[KEY_SUM_TOTAL] ?: 0L,
             skipped = savedState[KEY_SUM_SKIPPED] ?: 0,
             duplicates = savedState[KEY_SUM_DUPLICATES] ?: 0,
         )
@@ -317,7 +318,7 @@ class SlipViewModel(
     fun onSave() {
         val state = _uiState.value
         if (!state.canSave) return  // กันกดตอนข้อมูลยังไม่ครบ หรือกดซ้ำตอนกำลังบันทึก
-        val amount = state.amount ?: return
+        val amount = state.amountSatang ?: return
         val dateTime = state.dateTime ?: return
         val slipKey = state.slipKey ?: return
 
@@ -328,7 +329,7 @@ class SlipViewModel(
                 slipKey = slipKey,
                 // LocalDateTime (ไม่มี time zone) → epoch millis โดยถือว่าเป็นเวลาท้องถิ่นของเครื่อง
                 txnTime = dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-                amount = amount,
+                amountSatang = amount,
                 category = state.category ?: UNCATEGORIZED,
                 note = state.note.trim().ifEmpty { null },
                 imageUri = state.imageUri?.toString(),

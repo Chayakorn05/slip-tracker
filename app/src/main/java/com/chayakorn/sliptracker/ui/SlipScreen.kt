@@ -205,7 +205,7 @@ private fun AlreadySavedSection(existing: TransactionEntity, buttonLabel: String
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.error,
             )
-            Text("ยอดเงิน: ${AmountInput.formatForDisplay(existing.amount)} บาท")
+            Text("ยอดเงิน: ${AmountInput.formatForDisplay(existing.amountSatang)} บาท")
             Text("เวลาโอน: ${existing.txnTime.toLocalDateTime().format(DISPLAY_DATE_TIME)}")
             Text("หมวด: ${existing.category}")
         }

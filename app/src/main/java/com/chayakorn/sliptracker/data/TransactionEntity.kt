@@ -21,7 +21,7 @@ data class TransactionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,  // 0 = ให้ฐานข้อมูลสร้างเลขให้
     val slipKey: String,          // "qr:..." หรือ "sha256:..." ใช้กันบันทึกซ้ำ
     val txnTime: Long,            // epoch millis (มิลลิวินาทีนับจาก 1 ม.ค. 1970 UTC)
-    val amount: Double,           // ใช้ Double ไปก่อนเพื่อความง่าย (งานการเงินจริงควรเก็บเป็นสตางค์ Long)
+    val amountSatang: Long,       // ยอดเงินหน่วยสตางค์ เช่น 50.50 บาท = 5050 (B3: เดิมเป็น amount: Double)
     val category: String = "ไม่ระบุ",
     val receiver: String? = null, // v1 ยังไม่อ่านชื่อผู้รับ
     val note: String? = null,

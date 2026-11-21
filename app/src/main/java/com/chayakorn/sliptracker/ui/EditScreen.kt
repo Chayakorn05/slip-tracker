@@ -109,7 +109,7 @@ fun EditScreen(
 
     // ถามยืนยันก่อนลบ เพราะลบแล้วกู้คืนไม่ได้
     if (confirmDelete) {
-        val amount = state.original?.amount
+        val amount = state.original?.amountSatang
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("ลบรายการนี้?") },

@@ -46,15 +46,16 @@ class TransactionDaoTest {
         db.close()
     }
 
-    private fun tx(slipKey: String, amount: Double, txnTime: Long) =
-        TransactionEntity(slipKey = slipKey, txnTime = txnTime, amount = amount)
+    /** amountSatang = ยอดเงินหน่วยสตางค์ เช่น 5000L = 50.00 บาท */
+    private fun tx(slipKey: String, amountSatang: Long, txnTime: Long) =
+        TransactionEntity(slipKey = slipKey, txnTime = txnTime, amountSatang = amountSatang)
 
     // runBlocking = รอให้ suspend fun ทำงานเสร็จ (ใช้ใน test ได้ แต่ห้ามใช้ในโค้ดแอปจริงเพราะบล็อก thread)
     @Test
     fun insertThenFind() = runBlocking {
-        val id = dao.insert(tx("qr:A", 50.0, 1_000))
+        val id = dao.insert(tx("qr:A", 5000L, 1_000))
         assertTrue(id > 0)
-        assertEquals(50.0, dao.findBySlipKey("qr:A")!!.amount, 0.001)
+        assertEquals(5000L, dao.findBySlipKey("qr:A")!!.amountSatang)
         assertTrue(dao.existsBySlipKey("qr:A"))
         assertFalse(dao.existsBySlipKey("qr:B"))
         assertNull(dao.findBySlipKey("qr:B"))
@@ -62,20 +63,20 @@ class TransactionDaoTest {
 
     @Test
     fun duplicateSlipKeyIsIgnored() = runBlocking {
-        assertTrue(repository.add(tx("qr:A", 50.0, 1_000)) is TransactionRepository.AddResult.Added)
+        assertTrue(repository.add(tx("qr:A", 5000L, 1_000)) is TransactionRepository.AddResult.Added)
         // slipKey เดิม แต่ยอดต่าง: ต้องไม่ถูกบันทึก และของเดิมต้องไม่ถูกเขียนทับ
-        assertEquals(TransactionRepository.AddResult.Duplicate, repository.add(tx("qr:A", 999.0, 2_000)))
+        assertEquals(TransactionRepository.AddResult.Duplicate, repository.add(tx("qr:A", 99900L, 2_000)))
 
         val all = dao.observeAll().first()  // first() = เอาค่าแรกจาก Flow แล้วหยุดฟัง
         assertEquals(1, all.size)
-        assertEquals(50.0, all[0].amount, 0.001)
+        assertEquals(5000L, all[0].amountSatang)
     }
 
     @Test
     fun observeAllIsNewestFirst() = runBlocking {
-        dao.insert(tx("qr:old", 10.0, 1_000))
-        dao.insert(tx("qr:new", 20.0, 3_000))
-        dao.insert(tx("qr:mid", 30.0, 2_000))
+        dao.insert(tx("qr:old", 1000L, 1_000))
+        dao.insert(tx("qr:new", 2000L, 3_000))
+        dao.insert(tx("qr:mid", 3000L, 2_000))
 
         val keys = dao.observeAll().first().map { it.slipKey }
         assertEquals(listOf("qr:new", "qr:mid", "qr:old"), keys)
@@ -83,10 +84,10 @@ class TransactionDaoTest {
 
     @Test
     fun observeBetweenIncludesStartAndExcludesEnd() = runBlocking {
-        dao.insert(tx("qr:before", 1.0, 999))     // ก่อนช่วง
-        dao.insert(tx("qr:start", 2.0, 1_000))    // ตรงจุดเริ่ม → ต้องนับ
-        dao.insert(tx("qr:inside", 3.0, 1_500))
-        dao.insert(tx("qr:end", 4.0, 2_000))      // ตรงจุดสิ้นสุด → ต้องไม่นับ (เป็นของวันถัดไป)
+        dao.insert(tx("qr:before", 100L, 999))     // ก่อนช่วง
+        dao.insert(tx("qr:start", 200L, 1_000))    // ตรงจุดเริ่ม → ต้องนับ
+        dao.insert(tx("qr:inside", 300L, 1_500))
+        dao.insert(tx("qr:end", 400L, 2_000))      // ตรงจุดสิ้นสุด → ต้องไม่นับ (เป็นของวันถัดไป)
 
         val keys = dao.observeBetween(1_000, 2_000).first().map { it.slipKey }
         assertEquals(listOf("qr:inside", "qr:start"), keys)
@@ -94,12 +95,12 @@ class TransactionDaoTest {
 
     @Test
     fun updateAndDelete() = runBlocking {
-        val id = dao.insert(tx("qr:A", 50.0, 1_000))
+        val id = dao.insert(tx("qr:A", 5000L, 1_000))
         val saved = dao.findById(id)!!
 
-        assertTrue(repository.update(saved.copy(amount = 55.5, category = "อาหาร", note = "แก้แล้ว")))
+        assertTrue(repository.update(saved.copy(amountSatang = 5550L, category = "อาหาร", note = "แก้แล้ว")))
         val updated = dao.findById(id)!!
-        assertEquals(55.5, updated.amount, 0.001)
+        assertEquals(5550L, updated.amountSatang)
         assertEquals("อาหาร", updated.category)
         assertEquals("qr:A", updated.slipKey)  // ฟิลด์ที่ไม่ได้แก้ต้องเหมือนเดิม
 
@@ -115,15 +116,15 @@ class TransactionDaoTest {
 
     @Test
     fun dailyTotalsGroupByLocalDay() = runBlocking {
-        dao.insert(tx("qr:1", 45.0, at(2026, 11, 21, 13, 20)))
-        dao.insert(tx("qr:2", 1250.0, at(2026, 11, 21, 23, 59)))
-        dao.insert(tx("qr:3", 50.0, at(2026, 11, 20, 0, 1)))
+        dao.insert(tx("qr:1", 4500L, at(2026, 11, 21, 13, 20)))
+        dao.insert(tx("qr:2", 125000L, at(2026, 11, 21, 23, 59)))
+        dao.insert(tx("qr:3", 5000L, at(2026, 11, 20, 0, 1)))
 
         val totals = dao.observeDailyTotals(at(2026, 11, 1, 0, 0), at(2026, 12, 1, 0, 0)).first()
         assertEquals(
             listOf(
-                DailyTotal(day = "2026-11-21", total = 1295.0, count = 2),
-                DailyTotal(day = "2026-11-20", total = 50.0, count = 1),
+                DailyTotal(day = "2026-11-21", totalSatang = 129500L, count = 2),
+                DailyTotal(day = "2026-11-20", totalSatang = 5000L, count = 1),
             ),
             totals,
         )
@@ -131,15 +132,15 @@ class TransactionDaoTest {
 
     @Test
     fun categoryTotalsLargestFirst() = runBlocking {
-        dao.insert(tx("qr:1", 45.0, 1_000).copy(category = "อาหาร"))
-        dao.insert(tx("qr:2", 60.0, 1_100).copy(category = "อาหาร"))
-        dao.insert(tx("qr:3", 1250.0, 1_200).copy(category = "เดินทาง"))
+        dao.insert(tx("qr:1", 4500L, 1_000).copy(category = "อาหาร"))
+        dao.insert(tx("qr:2", 6000L, 1_100).copy(category = "อาหาร"))
+        dao.insert(tx("qr:3", 125000L, 1_200).copy(category = "เดินทาง"))
 
         val totals = dao.observeCategoryTotals(0, 10_000).first()
         assertEquals(
             listOf(
-                CategoryTotal(category = "เดินทาง", total = 1250.0, count = 1),
-                CategoryTotal(category = "อาหาร", total = 105.0, count = 2),
+                CategoryTotal(category = "เดินทาง", totalSatang = 125000L, count = 1),
+                CategoryTotal(category = "อาหาร", totalSatang = 10500L, count = 2),
             ),
             totals,
         )

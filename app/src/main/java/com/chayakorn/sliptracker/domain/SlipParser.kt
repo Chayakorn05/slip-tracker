@@ -25,9 +25,9 @@ object SlipParser {
         """(?<![0-9.,])([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{2})?|[0-9]{1,7}\.[0-9]{2})(?![0-9])""",
     )
 
-    /** ตัวเลขเงินที่เจอ 1 ค่า พร้อมบรรทัดที่มันอยู่ (เก็บบรรทัดไว้เพื่อดูความสูงของตัวอักษร) */
+    /** ตัวเลขเงินที่เจอ 1 ค่า (หน่วยสตางค์) พร้อมบรรทัดที่มันอยู่ (เก็บบรรทัดไว้เพื่อดูความสูงของตัวอักษร) */
     data class AmountCandidate(
-        val value: Double,
+        val satang: Long,
         val line: OcrLine,
     )
 
@@ -39,9 +39,8 @@ object SlipParser {
         // flatMap = map แล้วรวมผลหลาย list ให้เป็น list เดียว (เหมือน SelectMany ใน LINQ)
         lines.flatMap { line ->
             MONEY_REGEX.findAll(line.text).mapNotNull { match ->
-                val value = match.value.replace(",", "").toDoubleOrNull()
-                // ตัด 0.00 (มักเป็นค่าธรรมเนียม) และค่าที่แปลงเป็นตัวเลขไม่ได้
-                if (value == null || value <= 0.0) null else AmountCandidate(value, line)
+                // AmountInput.parse คืน null สำหรับ 0.00 (มักเป็นค่าธรรมเนียม) จึงถูกตัดทิ้งไปด้วย
+                AmountInput.parse(match.value)?.let { satang -> AmountCandidate(satang, line) }
             }.toList()
         }
 
@@ -55,10 +54,12 @@ object SlipParser {
      * 2. ถ้าสูงเท่ากัน เลือกค่าที่มากกว่า
      *
      * ไม่ว่าเลือกแบบไหน ผู้ใช้ต้องยืนยันยอดเงินในหน้ายืนยันเสมอ
+     *
+     * @return ยอดเงินหน่วยสตางค์ เช่น 50.00 บาท → 5000
      */
-    fun parseAmount(lines: List<OcrLine>): Double? =
+    fun parseAmount(lines: List<OcrLine>): Long? =
         findAmountCandidates(lines)
             // compareBy = เรียงตามความสูงก่อน ถ้าเท่ากันค่อยเทียบค่าเงิน
-            .maxWithOrNull(compareBy({ it.line.height }, { it.value }))
-            ?.value
+            .maxWithOrNull(compareBy({ it.line.height }, { it.satang }))
+            ?.satang
 }
