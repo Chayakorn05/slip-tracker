@@ -1,0 +1,17 @@
+# กำหนดรูปแบบท้ายบรรทัด (line ending) ให้เหมือนกันทุกเครื่อง
+# Windows ใช้ CRLF ส่วน Linux/macOS ใช้ LF ถ้าไม่กำหนด ไฟล์อาจเปลี่ยนไปมาตามเครื่องที่ checkout
+
+# ไฟล์ข้อความทั่วไป: เก็บใน repo เป็น LF, ตอน checkout ให้ Git เลือกตามระบบ
+* text=auto
+
+# สคริปต์ shell ต้องเป็น LF เสมอ ไม่อย่างนั้นรันบน Linux (เช่น GitHub Actions) ไม่ได้
+gradlew text eol=lf
+*.sh text eol=lf
+
+# สคริปต์ของ Windows ต้องเป็น CRLF
+*.bat text eol=crlf
+
+# ไฟล์ binary: ห้ามแปลงเด็ดขาด
+*.jar binary
+*.png binary
+*.jpg binary
