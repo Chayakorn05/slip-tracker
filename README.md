@@ -1,0 +1,115 @@
+# Slip Tracker
+
+[![Unit tests](https://github.com/Chayakorn05/slip-tracker/actions/workflows/unit-tests.yml/badge.svg)](https://github.com/Chayakorn05/slip-tracker/actions/workflows/unit-tests.yml)
+
+แอป Android ที่อ่าน **สลิปโอนเงิน** จากคลังรูปในมือถือ แล้วบันทึกเป็น **รายจ่ายรายวัน** ให้อัตโนมัติ
+ประมวลผลทั้งหมด **ในเครื่อง** ไม่ส่งรูปหรือข้อมูลออกนอกมือถือ (แอปไม่มีสิทธิ์ใช้อินเทอร์เน็ตเลย)
+
+*An Android app that turns Thai bank-transfer slips in your photo gallery into a daily expense log, fully on-device (no network permission).*
+
+| หน้าแรก | ยืนยันสลิป | สรุปเดือน | แก้ไข / ลบ |
+|---|---|---|---|
+| ![หน้าแรก](docs/screenshots/home.png) | ![ยืนยันสลิป](docs/screenshots/confirm.png) | ![สรุปเดือน](docs/screenshots/month.png) | ![แก้ไข](docs/screenshots/edit.png) |
+
+> ภาพหน้าจอใช้สลิปจำลอง ("DEMO BANK") ไม่ใช่ข้อมูลจริง
+
+## ฟีเจอร์
+
+- เลือกสลิปจาก **Photo Picker** ได้ครั้งละหลายใบ (ไม่ต้องขอสิทธิ์อ่านคลังรูปทั้งหมด)
+- อ่าน **QR** และ **ข้อความ (OCR)** บนสลิปด้วย Google ML Kit แบบออฟไลน์
+- **เดายอดเงินและเวลาโอน** ให้อัตโนมัติ แล้วให้ผู้ใช้ตรวจ/แก้ทีละใบก่อนบันทึก
+- **กันบันทึกซ้ำ** ด้วยข้อความใน QR (มีรหัสอ้างอิงของรายการ) หรือ SHA-256 ของไฟล์
+- หน้าแรกแสดง **ยอดใช้วันนี้**, หน้า **สรุปเดือน** แยกรายวันและตามหมวด, **แก้ไข / ลบ** รายการได้
+
+## ทำงานอย่างไร
+
+```
+รูปสลิป ──┬─► QR (ML Kit) ────────────┐
+         ├─► SHA-256 ของไฟล์ ─────────┴─► slipKey ─► เคยบันทึกแล้ว? ─► แจ้ง "บันทึกแล้ว"
+         ├─► OCR (ML Kit Latin) ─┬─► SlipParser ─► ยอดเงิน
+         │                       └─► TxnTimeResolver ─► เวลาโอน
+         └─► EXIF / เวลาไฟล์ ─────────────┘
+                                          ▼
+                       หน้ายืนยัน (ผู้ใช้แก้ได้) ─► Room ─► สรุปวัน / เดือน
+```
+
+**ปัญหาหลัก:** ML Kit อ่านภาษาไทยไม่ได้ จึงออกแบบให้ไม่ต้องพึ่งคำไทยเลย
+
+### สิ่งที่เรียนรู้จากสลิปจริง
+ผมทดสอบกับสลิปจริงของธนาคารกรุงไทย แล้วพบว่าแผนแรกใช้ไม่ได้ 2 จุด
+
+1. **ยอดเงินไม่ได้อยู่ในบรรทัดที่ตัวใหญ่ที่สุดเสมอไป**
+   ไอคอนและคำไทยที่ OCR อ่านเป็นตัวอักษรมั่ว ๆ สูงกว่าบรรทัดยอดเงิน
+   → `SlipParser` จึงกรองเฉพาะบรรทัดที่เป็นรูปแบบตัวเลขเงินก่อน แล้วค่อยเทียบความสูง
+2. **เวลาของไฟล์รูปไม่ใช่เวลาโอน**
+   ไฟล์ไม่มี EXIF วันที่ และเวลาของไฟล์คลาดจากเวลาโอนจริงเกือบ 1 วัน
+   → `TxnTimeResolver` อ่านวันเวลาที่พิมพ์บนสลิปก่อน
+   เดือนภาษาไทยที่ OCR อ่านไม่ออก (เช่น "พ.ย." → `W.a.`) จะเดาจากเวลาของไฟล์
+   และแสดงที่มาของเวลาให้ผู้ใช้ตรวจเสมอ
+
+รายละเอียดทั้งหมดอยู่ใน [CONCEPT.md](CONCEPT.md)
+
+## สถาปัตยกรรม
+
+MVVM + Repository แบ่งเป็น 4 ส่วน
+
+```
+app/src/main/java/com/chayakorn/sliptracker/
+├── ui/       Compose screens, ViewModel (StateFlow), Navigation
+├── domain/   ฟังก์ชันล้วน (Kotlin ล้วน ไม่มีคลาส Android) → ทดสอบบนคอมได้ทันที
+│             SlipParser, TxnTimeResolver, SlipKey, TimeRange, AmountInput, BatchSummary
+├── data/     Room: Entity, DAO (GROUP BY รายวัน/หมวด), Database, Repository
+└── ml/       ตัวห่อ ML Kit และการอ่านไฟล์รูป: QrReader, TextReader, ImageTimeReader
+```
+
+## เทคโนโลยี
+
+| ส่วน | ที่ใช้ |
+|---|---|
+| ภาษา / UI | Kotlin, Jetpack Compose (Material 3), Navigation Compose |
+| สถาปัตยกรรม | ViewModel, StateFlow, Coroutines / Flow |
+| ฐานข้อมูล | Room 2.8 (KSP) |
+| อ่านสลิป | ML Kit Barcode Scanning + Text Recognition (bundled), ExifInterface |
+| แสดงรูป | Coil 3 |
+| Build | Android Gradle Plugin 9.3 (built-in Kotlin), Gradle 9.5, version catalog |
+| Test | JUnit 4 (unit), AndroidX Test (Room บน emulator), GitHub Actions |
+
+minSdk 26 (Android 8.0) / targetSdk 37
+
+## Build และรัน
+
+ต้องมี Android Studio (Quail 3 ขึ้นไป) และ JDK 17+
+
+```powershell
+# build debug APK
+.\gradlew.bat :app:assembleDebug
+
+# ติดตั้งลง emulator หรือมือถือที่ต่ออยู่
+.\gradlew.bat :app:installDebug
+```
+
+หรือเปิดโฟลเดอร์นี้ใน Android Studio แล้วกด ▶ Run
+
+## Test
+
+```powershell
+# unit test 49 ข้อ (รันบนคอม ไม่ต้องใช้ emulator)
+.\gradlew.bat :app:testDebugUnitTest
+
+# instrumented test ของ Room 7 ข้อ (ต้องเปิด emulator/มือถือไว้ และข้อมูลในแอปจะถูกล้าง)
+.\gradlew.bat :app:connectedDebugAndroidTest
+```
+
+GitHub Actions รัน unit test ให้อัตโนมัติทุกครั้งที่ push เข้า `main` และทุก Pull Request
+
+## ความเป็นส่วนตัว
+
+- **ประมวลผลในเครื่องทั้งหมด:** ML Kit ใช้โมเดลที่อยู่ในแอป ไม่ต้องต่อเน็ต
+- **แอปไม่มีสิทธิ์ `INTERNET`:** ML Kit พ่วง library ส่งสถิติการใช้งานที่เพิ่มสิทธิ์นี้มาให้เอง จึงตัดออกด้วย `tools:node="remove"` ใน [AndroidManifest.xml](app/src/main/AndroidManifest.xml)
+- **เข้าถึงคลังรูปแบบจำกัด:** Photo Picker ให้แอปเห็นเฉพาะรูปที่ผู้ใช้เลือก
+- **ไม่มีสลิปจริงใน repo:** test ที่ใช้ข้อความ OCR จากสลิปจริงเปลี่ยนรหัสอ้างอิง เลขบัญชี และชื่อเป็นค่าปลอมแล้ว
+
+## สถานะ
+
+**MVP v1 ครบแล้ว** ทดสอบบน Android Emulator ด้วยสลิปจริง 1 ใบและสลิปจำลอง ยังไม่ได้ทดสอบบนมือถือจริงและกับสลิปธนาคารอื่น
+ข้อจำกัดที่รู้แล้วและงานต่อไปอยู่ใน [CONCEPT.md หัวข้อ 12](CONCEPT.md#12-ข้อจำกัดที่รู้แล้ว--งานที่น่าทำต่อ)
