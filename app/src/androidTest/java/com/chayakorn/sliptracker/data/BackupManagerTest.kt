@@ -1,0 +1,126 @@
+package com.chayakorn.sliptracker.data
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * ทดสอบ BackupManager (C1) ครบวงจร: สำรอง → ล้างข้อมูล → กู้คืน
+ * ใช้ไฟล์ใน cache ของแอปทดสอบแทนไฟล์ที่ผู้ใช้เลือก (Uri.fromFile ใช้กับ ContentResolver ได้เหมือนกัน)
+ *
+ * runBlocking<Unit> = บังคับให้ test คืนค่า Unit (void) เสมอ ถ้าบรรทัดสุดท้ายคืนค่าอื่น (เช่น File.delete() คืน Boolean)
+ * JUnit จะไม่ยอมรัน และฟ้องว่า "Method ... should be void"
+ */
+@RunWith(AndroidJUnit4::class)
+class BackupManagerTest {
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val thumbnailsDir = File(context.filesDir, "thumbnails")
+    private val backupFile = File(context.cacheDir, "test-backup.zip")
+    private lateinit var db: AppDatabase
+    private lateinit var repository: TransactionRepository
+    private lateinit var manager: BackupManager
+
+    /** สร้างฐานข้อมูลว่างใหม่ (จำลองการติดตั้งแอปใหม่บนเครื่องใหม่) */
+    private fun freshDatabase() {
+        if (::db.isInitialized) db.close()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val store = ThumbnailStore(context)
+        repository = TransactionRepository(db.transactionDao(), store)
+        manager = BackupManager(context, repository, store)
+    }
+
+    @Before
+    fun setUp() {
+        thumbnailsDir.deleteRecursively()
+        backupFile.delete()
+        freshDatabase()
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+        thumbnailsDir.deleteRecursively()
+        backupFile.delete()
+    }
+
+    private fun slipImage(): Uri {
+        val file = File(context.cacheDir, "slip.png")
+        val bmp = Bitmap.createBitmap(400, 800, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return Uri.fromFile(file)
+    }
+
+    @Test
+    fun backupThenRestoreOnEmptyDevice_bringsBackRowsAndThumbnails() = runBlocking<Unit> {
+        repository.add(
+            TransactionEntity(slipKey = "qr:A", txnTime = 1_000, amountSatang = 8900, category = "อาหาร", note = "ข้าว, ไข่"),
+            sourceImage = slipImage(),
+        )
+        repository.add(TransactionEntity(slipKey = "sha256:B", txnTime = 2_000, amountSatang = 13550, category = "เดินทาง"))
+
+        assertEquals(2, manager.backup(Uri.fromFile(backupFile)))
+        assertTrue(backupFile.length() > 0)
+
+        // จำลองเครื่องใหม่: ฐานข้อมูลว่าง และไม่มีรูปย่อเลย
+        freshDatabase()
+        thumbnailsDir.deleteRecursively()
+
+        assertEquals(BackupManager.RestoreResult(added = 2, skipped = 0), manager.restore(Uri.fromFile(backupFile)))
+
+        val a = repository.findBySlipKey("qr:A")!!
+        assertEquals(8900L, a.amountSatang)
+        assertEquals("ข้าว, ไข่", a.note)
+        assertNotNull(repository.thumbnailOf(a))  // รูปย่อกลับมาด้วย
+        assertEquals(13550L, repository.findBySlipKey("sha256:B")!!.amountSatang)
+    }
+
+    @Test
+    fun restoringTwiceDoesNotDuplicate() = runBlocking<Unit> {
+        repository.add(TransactionEntity(slipKey = "qr:A", txnTime = 1_000, amountSatang = 100))
+        manager.backup(Uri.fromFile(backupFile))
+
+        // กู้คืนทับข้อมูลที่มีอยู่แล้ว: ต้องข้ามทั้งหมด
+        assertEquals(BackupManager.RestoreResult(added = 0, skipped = 1), manager.restore(Uri.fromFile(backupFile)))
+        assertEquals(1, repository.getAll().size)
+    }
+
+    @Test
+    fun notABackupFileIsRejected() {
+        ZipOutputStream(backupFile.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("photo.jpg"))
+            zip.write(byteArrayOf(1, 2, 3))
+            zip.closeEntry()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { manager.restore(Uri.fromFile(backupFile)) }
+        }
+    }
+
+    @Test
+    fun exportCsvWritesReadableRows() = runBlocking<Unit> {
+        repository.add(TransactionEntity(slipKey = "qr:A", txnTime = 1_000, amountSatang = 4550, category = "อาหาร"))
+        val csvFile = File(context.cacheDir, "export.csv")
+        assertEquals(1, manager.exportCsv(Uri.fromFile(csvFile)))
+
+        val lines = csvFile.readText(Charsets.UTF_8).lines()
+        assertEquals("﻿วันที่,เวลา,ยอดเงิน (บาท),หมวด,หมายเหตุ", lines[0])
+        assertTrue(lines[1].endsWith(",45.50,อาหาร,"))
+        csvFile.delete()
+    }
+}

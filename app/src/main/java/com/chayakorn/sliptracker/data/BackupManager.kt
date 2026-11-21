@@ -1,0 +1,137 @@
+package com.chayakorn.sliptracker.data
+
+import android.content.Context
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.InputStream
+import java.time.ZoneId
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/**
+ * ส่งออก / สำรอง / กู้คืนข้อมูลเป็นไฟล์ (C1)
+ *
+ * ผู้ใช้เลือกที่เก็บไฟล์เองผ่านหน้าต่างของระบบ (Storage Access Framework) แอปได้ Uri ของไฟล์นั้นมาเขียน/อ่าน
+ * จึงไม่ต้องขอสิทธิ์อ่านไฟล์ทั้งเครื่อง และไม่ต้องใช้อินเทอร์เน็ต
+ * (ผู้ใช้จะเลือกเก็บใน Google Drive เองก็ได้ ระบบเป็นคนส่ง ไม่ใช่แอป)
+ *
+ * ไฟล์สำรองเป็น .zip ภายในมี:
+ *   slip-tracker-backup.txt  = บอกว่าเป็นไฟล์ของแอปนี้ และรูปแบบเวอร์ชันไหน
+ *   transactions.csv          = ทุกรายการ (BackupCodec)
+ *   thumbnails/<ชื่อไฟล์>.jpg = รูปย่อของสลิป
+ */
+class BackupManager(
+    context: Context,
+    private val repository: TransactionRepository,
+    private val thumbnails: ThumbnailStore,
+) {
+    private val resolver = context.applicationContext.contentResolver
+
+    data class RestoreResult(val added: Int, val skipped: Int)
+
+    /** เขียน CSV สำหรับ Excel คืนจำนวนรายการ */
+    suspend fun exportCsv(target: Uri): Int = withContext(Dispatchers.IO) {
+        val all = repository.getAll()
+        val text = BackupCodec.encodeExport(all, ZoneId.systemDefault())
+        openOutput(target).use { it.write(text.toByteArray(Charsets.UTF_8)) }
+        all.size
+    }
+
+    /** เขียนไฟล์สำรอง .zip คืนจำนวนรายการ */
+    suspend fun backup(target: Uri): Int = withContext(Dispatchers.IO) {
+        val all = repository.getAll()
+        ZipOutputStream(openOutput(target)).use { zip ->
+            zip.putNextEntry(ZipEntry(MANIFEST))
+            zip.write("app=Slip Tracker\nformat=${BackupCodec.FORMAT_VERSION}\ncount=${all.size}\n".toByteArray())
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry(TRANSACTIONS))
+            zip.write(BackupCodec.encodeBackup(all).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+
+            // ใส่เฉพาะรูปย่อที่มีไฟล์อยู่จริง
+            all.mapNotNull { it.thumbnailFile }.distinct().forEach { name ->
+                val file = thumbnails.fileFor(name)
+                if (file.exists()) {
+                    zip.putNextEntry(ZipEntry(THUMBNAIL_DIR + name))
+                    file.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+            }
+        }
+        all.size
+    }
+
+    /**
+     * กู้คืนจากไฟล์สำรอง แบบ "รวม" กับข้อมูลเดิม: ไม่ลบอะไรทิ้ง รายการที่ slipKey ซ้ำจะข้าม
+     * จึงกดกู้คืนซ้ำกี่ครั้งก็ไม่เกิดรายการซ้ำ
+     *
+     * @throws IllegalArgumentException ถ้าไม่ใช่ไฟล์สำรองของแอปนี้ หรือรูปแบบไม่รองรับ
+     */
+    suspend fun restore(source: Uri): RestoreResult = withContext(Dispatchers.IO) {
+        // รอบที่ 1: อ่านคำอธิบายไฟล์และรายการ (ยังไม่แตะรูป)
+        var manifest: String? = null
+        var csv: String? = null
+        openInput(source).use { input ->
+            ZipInputStream(input).use { zip ->
+                generateSequence { zip.nextEntry }.forEach { entry ->
+                    when (entry.name) {
+                        MANIFEST -> manifest = zip.readBytes().toString(Charsets.UTF_8)
+                        TRANSACTIONS -> csv = zip.readBytes().toString(Charsets.UTF_8)
+                    }
+                }
+            }
+        }
+        val format = manifest?.lineSequence()?.firstOrNull { it.startsWith("format=") }?.substringAfter("=")?.toIntOrNull()
+        require(manifest != null && csv != null) { "ไม่ใช่ไฟล์สำรองของ Slip Tracker" }
+        require(format == BackupCodec.FORMAT_VERSION) { "ไฟล์สำรองรูปแบบ $format ยังไม่รองรับ" }
+
+        val rows = BackupCodec.decodeBackup(csv!!)
+
+        // เพิ่มรายการทีละตัว (slipKey ซ้ำ = ข้าม)
+        val neededThumbnails = mutableSetOf<String>()
+        var added = 0
+        rows.forEach { row ->
+            if (repository.add(row) is TransactionRepository.AddResult.Added) {
+                added++
+                row.thumbnailFile?.let(neededThumbnails::add)
+            }
+        }
+
+        // รอบที่ 2: คัดลอกรูปย่อเฉพาะของรายการที่เพิ่มจริง
+        if (neededThumbnails.isNotEmpty()) {
+            openInput(source).use { input ->
+                ZipInputStream(input).use { zip ->
+                    generateSequence { zip.nextEntry }.forEach { entry ->
+                        val name = entry.name.removePrefix(THUMBNAIL_DIR)
+                        // ป้องกัน "Zip Slip": ชื่อไฟล์ใน zip อาจถูกแต่งเป็น "../../xxx" เพื่อเขียนทับไฟล์นอกโฟลเดอร์
+                        // จึงรับเฉพาะชื่อที่เป็นตัวอักษร/ตัวเลข/ขีดกลาง + .jpg และต้องเป็นชื่อที่รายการต้องการเท่านั้น
+                        if (entry.name.startsWith(THUMBNAIL_DIR) && SAFE_NAME.matches(name) && name in neededThumbnails) {
+                            val file = thumbnails.fileFor(name)
+                            file.parentFile?.mkdirs()
+                            if (!file.exists()) file.outputStream().use { zip.copyTo(it) }
+                        }
+                    }
+                }
+            }
+        }
+
+        RestoreResult(added = added, skipped = rows.size - added)
+    }
+
+    private fun openOutput(uri: Uri) =
+        // "wt" = เขียนทับทั้งไฟล์ (truncate) ถ้าผู้ใช้เลือกไฟล์เดิม ข้อมูลเก่าในไฟล์จะไม่ค้างอยู่ท้าย
+        resolver.openOutputStream(uri, "wt") ?: throw IllegalStateException("เปิดไฟล์เพื่อเขียนไม่ได้")
+
+    private fun openInput(uri: Uri): InputStream =
+        resolver.openInputStream(uri) ?: throw IllegalStateException("เปิดไฟล์ไม่ได้")
+
+    private companion object {
+        const val MANIFEST = "slip-tracker-backup.txt"
+        const val TRANSACTIONS = "transactions.csv"
+        const val THUMBNAIL_DIR = "thumbnails/"
+        val SAFE_NAME = Regex("[A-Za-z0-9-]+\\.jpg")
+    }
+}

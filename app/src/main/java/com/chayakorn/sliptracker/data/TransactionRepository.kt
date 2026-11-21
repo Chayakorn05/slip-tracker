@@ -61,6 +61,9 @@ class TransactionRepository(
         return thumbnails?.fileFor(name)?.takeIf { it.exists() }
     }
 
+    /** ทุกรายการ เรียงตามเวลา (สำรอง/ส่งออก) */
+    suspend fun getAll(): List<TransactionEntity> = dao.getAll()
+
     fun observeAll(): Flow<List<TransactionEntity>> = dao.observeAll()
 
     /** รายการในช่วงเวลา (ใหม่สุดอยู่บน) */

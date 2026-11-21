@@ -1,0 +1,97 @@
+package com.chayakorn.sliptracker.data
+
+import com.chayakorn.sliptracker.domain.AmountInput
+import com.chayakorn.sliptracker.domain.Csv
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/**
+ * แปลงรายการ ↔ ข้อความ CSV (C1) เป็นโค้ด Kotlin ล้วน จึงทดสอบบนคอมได้
+ *
+ * มี 2 แบบ:
+ * 1. [encodeBackup] / [decodeBackup] = สำหรับสำรองและกู้คืน: เก็บค่าดิบครบทุกฟิลด์ (สตางค์, epoch millis)
+ *    ให้กู้คืนได้ตรงเป๊ะ
+ * 2. [encodeExport] = สำหรับเปิดใน Excel: วันที่/เวลาอ่านง่าย ยอดเป็นบาท (อ่านกลับเข้าแอปไม่ได้)
+ */
+object BackupCodec {
+
+    /** เวอร์ชันของรูปแบบไฟล์สำรอง ถ้าวันหลังเปลี่ยนคอลัมน์ ต้องเพิ่มเลขและรองรับไฟล์เก่า */
+    const val FORMAT_VERSION = 1
+
+    /**
+     * คอลัมน์ของไฟล์สำรอง ไม่มี id (ให้ฐานข้อมูลสร้างใหม่ตอนกู้คืน)
+     * และไม่มี imageUri (Uri ของ Photo Picker ใช้ได้แค่ชั่วคราว เอาไปเครื่องอื่นก็เปิดไม่ได้)
+     */
+    val BACKUP_HEADER = listOf(
+        "slipKey", "txnTime", "amountSatang", "category", "receiver", "note", "createdAt", "thumbnailFile",
+    )
+
+    fun encodeBackup(transactions: List<TransactionEntity>): String = buildString {
+        appendLine(Csv.formatRow(BACKUP_HEADER))
+        transactions.forEach { tx ->
+            appendLine(
+                Csv.formatRow(
+                    listOf(
+                        tx.slipKey, tx.txnTime.toString(), tx.amountSatang.toString(), tx.category,
+                        tx.receiver, tx.note, tx.createdAt.toString(), tx.thumbnailFile,
+                    ),
+                ),
+            )
+        }
+    }
+
+    /**
+     * อ่านไฟล์สำรองกลับเป็นรายการ (id = 0 ให้ฐานข้อมูลสร้างให้ใหม่)
+     * @throws IllegalArgumentException ถ้าหัวตารางไม่ตรง หรือข้อมูลบางแถวผิดรูปแบบ (บอกเลขแถวด้วย)
+     */
+    fun decodeBackup(csv: String): List<TransactionEntity> {
+        val rows = Csv.parse(csv.removePrefix(BOM))
+        require(rows.isNotEmpty() && rows.first() == BACKUP_HEADER) { "ไม่ใช่ไฟล์สำรองของ Slip Tracker (หัวตารางไม่ตรง)" }
+
+        return rows.drop(1).mapIndexed { index, cols ->
+            val line = index + 2  // +1 เพราะข้ามหัวตาราง, +1 เพราะคนนับแถวจาก 1
+            require(cols.size == BACKUP_HEADER.size) { "แถวที่ $line มี ${cols.size} ช่อง (ต้องมี ${BACKUP_HEADER.size})" }
+            fun long(i: Int) = cols[i].toLongOrNull() ?: throw IllegalArgumentException("แถวที่ $line: \"${cols[i]}\" ไม่ใช่ตัวเลข")
+            TransactionEntity(
+                slipKey = cols[0].also { require(it.isNotBlank()) { "แถวที่ $line: ไม่มี slipKey" } },
+                txnTime = long(1),
+                amountSatang = long(2),
+                category = cols[3],
+                receiver = cols[4].ifEmpty { null },
+                note = cols[5].ifEmpty { null },
+                createdAt = long(6),
+                thumbnailFile = cols[7].ifEmpty { null },
+            )
+        }
+    }
+
+    /**
+     * CSV สำหรับ Excel/Google Sheets: วันที่, เวลา, ยอดเงิน (บาท), หมวด, หมายเหตุ
+     *
+     * ขึ้นต้นด้วย BOM (ตัวอักษรพิเศษ ﻿) เพื่อบอก Excel ว่าไฟล์เป็น UTF-8
+     * ไม่อย่างนั้น Excel บน Windows จะแสดงภาษาไทยเป็นตัวอักษรเพี้ยน
+     */
+    fun encodeExport(transactions: List<TransactionEntity>, zone: ZoneId): String = buildString {
+        append(BOM)
+        appendLine(Csv.formatRow(listOf("วันที่", "เวลา", "ยอดเงิน (บาท)", "หมวด", "หมายเหตุ")))
+        transactions.forEach { tx ->
+            val dateTime = Instant.ofEpochMilli(tx.txnTime).atZone(zone)
+            appendLine(
+                Csv.formatRow(
+                    listOf(
+                        dateTime.format(EXPORT_DATE),
+                        dateTime.format(EXPORT_TIME),
+                        AmountInput.formatForInput(tx.amountSatang),  // "1250.00" ไม่มีลูกน้ำ Excel จะได้มองเป็นตัวเลข
+                        tx.category,
+                        tx.note,
+                    ),
+                ),
+            )
+        }
+    }
+
+    private const val BOM = "﻿"
+    private val EXPORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+    private val EXPORT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+}

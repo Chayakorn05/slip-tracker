@@ -2,6 +2,7 @@ package com.chayakorn.sliptracker
 
 import android.app.Application
 import com.chayakorn.sliptracker.data.AppDatabase
+import com.chayakorn.sliptracker.data.BackupManager
 import com.chayakorn.sliptracker.data.ThumbnailStore
 import com.chayakorn.sliptracker.data.TransactionRepository
 
@@ -20,7 +21,14 @@ class SlipTrackerApp : Application() {
     // by lazy = สร้างตอนใช้ครั้งแรก ไม่ใช่ตอนเปิดแอป (เปิดแอปเร็วขึ้น)
     val database: AppDatabase by lazy { AppDatabase.create(this) }
 
+    val thumbnailStore: ThumbnailStore by lazy { ThumbnailStore(this) }
+
     val transactionRepository: TransactionRepository by lazy {
-        TransactionRepository(database.transactionDao(), ThumbnailStore(this))
+        TransactionRepository(database.transactionDao(), thumbnailStore)
+    }
+
+    /** ส่งออก / สำรอง / กู้คืนเป็นไฟล์ (C1) */
+    val backupManager: BackupManager by lazy {
+        BackupManager(this, transactionRepository, thumbnailStore)
     }
 }
