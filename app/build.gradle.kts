@@ -1,5 +1,7 @@
 // build.gradle.kts ของ module "app": ตั้งค่าตัวแอปจริง
 
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)  // ทำให้ module นี้ build เป็นแอป Android (.apk)
     alias(libs.plugins.kotlin.compose)       // Compose compiler: แปลง @Composable ให้ทำงานได้
@@ -28,9 +30,53 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // ----- การ sign แอป (B5) -----
+    // ทุกแอปที่ติดตั้งบน Android ต้อง "เซ็น" ด้วยกุญแจ (keystore) ระบบใช้ลายเซ็นนี้ยืนยันว่าอัปเดตมาจากเจ้าของเดิม
+    // กุญแจจริงเป็นของเจ้าของแอป ห้าม commit: เก็บที่อยู่และรหัสผ่านไว้ใน keystore.properties (อยู่ใน .gitignore)
+    // ถ้ายังไม่มีไฟล์นี้ release จะใช้กุญแจ debug ไปก่อน (ใช้ทดสอบในเครื่องตัวเองได้ แต่ห้ามใช้ปล่อยแอปจริง)
+    val keystorePropertiesFile = rootProject.file("keystore.properties")
+    val hasReleaseKey = keystorePropertiesFile.exists()
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            val props = Properties().apply { keystorePropertiesFile.inputStream().use { load(it) } }
+            create("release") {
+                storeFile = rootProject.file(props.getProperty("storeFile"))
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false  // ยังไม่ย่อ/ซ่อนโค้ด ตอนนี้ยังไม่ต้อง
+            // R8 = เครื่องมือย่อโค้ดตอน build release:
+            // - isMinifyEnabled: ตัดคลาส/ฟังก์ชันที่ไม่ได้ใช้ทิ้ง และย่อชื่อให้สั้น (ไฟล์ .dex เล็กลงมาก)
+            // - isShrinkResources: ตัดรูป/ข้อความใน res/ ที่ไม่ได้ใช้ (ต้องเปิด minify ด้วย)
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),  // กฎมาตรฐานของ Android
+                "proguard-rules.pro",                                      // กฎเพิ่มของเรา (ถ้ามี)
+            )
+            signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+        }
+    }
+
+    // ----- แยก APK ตามชนิด CPU (ABI) (B5) -----
+    // ML Kit มีโค้ด native (C++) แยกตาม CPU 4 แบบ รวมกันกว่า 60 MB แต่มือถือแต่ละเครื่องใช้แค่แบบเดียว
+    // จึงให้ build ออกมาเป็น APK แยกตาม CPU แล้วติดตั้งเฉพาะไฟล์ที่ตรงกับเครื่อง:
+    //   arm64-v8a   = มือถือ Android เกือบทุกรุ่นในปัจจุบัน
+    //   armeabi-v7a = มือถือรุ่นเก่า 32-bit
+    //   x86_64      = emulator บนคอม
+    // (ถ้าจะลง Google Play ใช้ App Bundle (.aab) แทน Play จะแยกให้เอง)
+    splits {
+        abi {
+            isEnable = true
+            reset()  // ล้างรายการเริ่มต้น แล้วระบุเฉพาะที่ต้องการ
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false  // ไม่ต้องทำ APK รวมทุก CPU อีกไฟล์
         }
     }
 

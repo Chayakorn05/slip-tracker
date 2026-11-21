@@ -19,3 +19,8 @@ real-slips/
 # OS
 .DS_Store
 Thumbs.db
+
+# กุญแจ sign แอป release (ห้าม commit เด็ดขาด)
+keystore.properties
+*.jks
+*.keystore

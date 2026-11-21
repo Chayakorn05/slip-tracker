@@ -88,7 +88,37 @@ minSdk 26 (Android 8.0) / targetSdk 37
 
 # ติดตั้งลง emulator หรือมือถือที่ต่ออยู่
 .\gradlew.bat :app:installDebug
+
+# build release (ย่อโค้ดด้วย R8) ได้ APK แยกตามชนิด CPU ใน app/build/outputs/apk/release/
+.\gradlew.bat :app:assembleRelease
 ```
+
+| APK (release) | ใช้กับ | ขนาด |
+|---|---|---|
+| `app-arm64-v8a-release.apk` | มือถือ Android เกือบทุกรุ่น | ~20 MB |
+| `app-armeabi-v7a-release.apk` | มือถือรุ่นเก่า 32-bit | ~14 MB |
+| `app-x86_64-release.apk` | emulator บนคอม | ~21 MB |
+
+(เดิม APK เดียวรวมทุก CPU และไม่ย่อโค้ด ขนาด ~80 MB)
+
+### กุญแจ sign แอป release
+ถ้ายังไม่มีไฟล์ `keystore.properties` release จะ sign ด้วยกุญแจ debug (ใช้ทดสอบในเครื่องตัวเองได้)
+ก่อนเอาไปใช้จริง ให้สร้างกุญแจของตัวเอง **เก็บไว้นอกโฟลเดอร์โปรเจกต์ และอย่าทำหาย** (ถ้าหาย จะอัปเดตแอปทับของเดิมไม่ได้):
+
+```powershell
+& "C:\Program Files\Android\Android Studio\jbrin\keytool.exe" -genkeypair -v -keystore "$env:USERPROFILE\keys\slip-tracker-release.jks" -alias sliptracker -keyalg RSA -keysize 4096 -validity 10000
+```
+
+แล้วสร้างไฟล์ `keystore.properties` ที่ root ของโปรเจกต์ (อยู่ใน `.gitignore` แล้ว จะไม่ถูก commit):
+
+```properties
+storeFile=C:/Users/<ชื่อผู้ใช้>/keys/slip-tracker-release.jks
+storePassword=<รหัสผ่านที่ตั้ง>
+keyAlias=sliptracker
+keyPassword=<รหัสผ่านที่ตั้ง>
+```
+
+> แอปที่ sign ด้วยกุญแจต่างกันติดตั้งทับกันไม่ได้ ถ้าเครื่องมีแอปที่ sign ด้วยกุญแจ debug อยู่ ต้องสำรองข้อมูล ถอนแอป แล้วติดตั้งใหม่และกู้คืน
 
 หรือเปิดโฟลเดอร์นี้ใน Android Studio แล้วกด ▶ Run
 
@@ -102,7 +132,7 @@ minSdk 26 (Android 8.0) / targetSdk 37
 .\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
-GitHub Actions รัน unit test ให้อัตโนมัติทุกครั้งที่ push เข้า `main` และทุก Pull Request
+GitHub Actions รัน unit test และ build release ให้อัตโนมัติทุกครั้งที่ push เข้า `main` และทุก Pull Request
 
 ## ความเป็นส่วนตัว
 
