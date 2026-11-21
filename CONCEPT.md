@@ -111,7 +111,7 @@ data class TransactionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val slipKey: String,          // "qr:..." หรือ "sha256:..." ใช้กันบันทึกซ้ำ
     val txnTime: Long,            // epoch millis
-    val amount: Double,           // ใช้ Double ไปก่อนเพื่อความง่าย
+    val amountSatang: Long,       // ยอดเงินหน่วยสตางค์ เช่น 50.50 บาท = 5050
     val category: String = "ไม่ระบุ",
     val receiver: String? = null,
     val note: String? = null,
@@ -126,8 +126,15 @@ data class TransactionEntity(
 
 หมวดเริ่มต้น: อาหาร, เดินทาง, ช้อปปิ้ง, ที่พัก/บิล, การเรียน, อื่น ๆ (ไม่เลือก = "ไม่ระบุ")
 
-> หมายเหตุสำหรับผู้เรียน: งานการเงินจริงมักเก็บเงินเป็นสตางค์ (`Long`) เพื่อเลี่ยงปัญหาทศนิยม
-> v1 ใช้ `Double` ไปก่อน แล้วค่อยเปลี่ยนเป็นบทเรียนตอนหลัง
+### เวอร์ชันของฐานข้อมูล
+| version | เปลี่ยนอะไร | Migration |
+|---|---|---|
+| 1 | MVP: `amount REAL` (บาท, `Double`) | - |
+| 2 | B3: `amountSatang INTEGER` (สตางค์, `Long`) เพราะ `Double` บวกทศนิยมแล้วคลาด (0.1 × 10 ≠ 1.0) | `MIGRATION_1_2`: สร้างตารางใหม่ → คัดลอกด้วย `CAST(ROUND(amount * 100) AS INTEGER)` → สลับตาราง → สร้าง index ใหม่ |
+
+- โครงสร้างแต่ละเวอร์ชันอยู่ใน `app/schemas/` (Room Gradle plugin สร้างให้ ต้อง commit)
+- `MigrationTest` ทดสอบด้วย `MigrationTestHelper` และทดสอบอัปเกรดแอปทับข้อมูลจริงบน emulator แล้ว ยอดตรงเดิมทุกรายการ
+- แปลงข้อความ ↔ สตางค์ด้วย `AmountInput` โดยไม่ผ่าน `Double` เลย
 
 ---
 
@@ -179,8 +186,8 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 ```
 
 ### Test
-- **Unit test (รันบนคอม):** 49 ข้อ ใน `app/src/test` → `.\gradlew.bat :app:testDebugUnitTest`
-- **Instrumented test (รันบน emulator):** 7 ข้อของ Room ใน `app/src/androidTest` → `.\gradlew.bat :app:connectedDebugAndroidTest`
+- **Unit test (รันบนคอม):** 50 ข้อ ใน `app/src/test` → `.\gradlew.bat :app:testDebugUnitTest` (GitHub Actions รันให้ทุก PR)
+- **Instrumented test (รันบน emulator):** 9 ข้อ (DAO 7 + Migration 2) ใน `app/src/androidTest` → `.\gradlew.bat :app:connectedDebugAndroidTest`
   (Gradle จะถอนแอปออกแล้วติดตั้งใหม่ ข้อมูลในแอปบน emulator จะหาย)
 
 ---
@@ -241,10 +248,16 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 
 ## 12. ข้อจำกัดที่รู้แล้ว / งานที่น่าทำต่อ
 
-ทำแล้วหลัง MVP: merge PR #1, `.gitattributes` (ให้ `gradlew` เป็น LF และ executable), GitHub Actions รัน unit test, README พร้อมภาพหน้าจอ
+### ทำแล้วหลัง MVP
+| PR | งาน |
+|---|---|
+| #1 | MVP ขั้น 0–10 |
+| #2 | GitHub Actions รัน unit test, `.gitattributes` (`gradlew` เป็น LF และ executable), README พร้อมภาพหน้าจอ |
+| #3 | **Process death:** คิวสลิป ค่าในฟอร์ม และผลสรุป เก็บใน `SavedStateHandle` ทดสอบด้วย `adb shell am kill` แล้ว (พบว่าสิทธิ์อ่านรูปของ Photo Picker ยังอยู่หลัง process death บน Android 16) |
+| #4 | **เงินเป็นสตางค์ (`Long`)** + Room migration 1→2 + `MigrationTest` |
 
+### ยังเหลือ
 - **ทดสอบบนมือถือจริง** และกับสลิปธนาคารอื่น (KBank, SCB ฯลฯ) แล้วเพิ่ม test case
-- **Process death:** ถ้าระบบปิดแอปทิ้งตอนอยู่เบื้องหลัง ค่าในฟอร์มและคิวสลิปที่เหลือจะหาย → เก็บใน `SavedStateHandle`
 - **imageUri อาจหมดอายุ** → ถ้าจะแสดงรูปสลิปย้อนหลัง ต้องคัดลอกรูปย่อเก็บในแอป
 - **hash ไฟล์กันซ้ำได้เฉพาะไฟล์ที่เหมือนกันทุก byte** รูปเดียวกันที่ถูกบีบอัดใหม่ (ส่งผ่าน LINE) จะได้ hash ต่างกัน (สลิปที่มี QR ไม่มีปัญหานี้)
 - **การเดาเดือน** อาจผิดถ้าเซฟสลิปไว้นานเกิน 1 เดือนแล้วค่อยเพิ่ม หรือเวลาไฟล์เพี้ยน
@@ -252,4 +265,4 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 - **ชื่อเดือนแสดงปี ค.ศ.** (พฤศจิกายน 2026) ถ้าต้องการ พ.ศ. ต้องใช้ปฏิทินพุทธ
 - **ลบแล้วกู้คืนไม่ได้** (มีแค่หน้าต่างยืนยัน ไม่มี Undo)
 - **APK ใหญ่ ~76 MB** เพราะ ML Kit แบบ bundled มีโมเดลและ native library ทุก CPU → แยก APK ตาม ABI หรือใช้ App Bundle
-- **เปลี่ยนเงินเป็นสตางค์ (`Long`)** เป็นบทเรียนเรื่องทศนิยมของเงิน
+- **`kotlinx-serialization-core` ถูกบังคับเป็น 1.8.1** (constraint ใน `app/build.gradle.kts`) เพื่อให้ `room-testing` ทำงาน ถ้าอัปเกรด Navigation หรือ Room ให้ตรวจว่ายังต้องใช้อยู่ไหม
