@@ -16,10 +16,20 @@
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
-    <!-- android:name = คลาส Application ของเรา (สร้างฐานข้อมูลครั้งเดียวทั้งแอป) -->
+    <!--
+        android:name = คลาส Application ของเรา (สร้างฐานข้อมูลครั้งเดียวทั้งแอป)
+
+        android:allowBackup="false" = ปิด Android Auto Backup
+        ถ้าเปิดไว้ ระบบ Android จะสำรองฐานข้อมูลและรูปย่อสลิปขึ้น Google Drive ของผู้ใช้เอง
+        (ระบบเป็นคนส่ง ไม่ใช่แอป การตัดสิทธิ์ INTERNET ข้างบนจึงห้ามไม่ได้)
+        ซึ่งขัดกับหลัก "ไม่ส่งข้อมูลออกนอกมือถือ" ใน CONCEPT หัวข้อ 1
+        ผลเสีย: เปลี่ยนเครื่องหรือล้างเครื่องแล้วข้อมูลไม่ตามมา (แผน C1 จะทำ export/backup เป็นไฟล์แทน)
+        หมายเหตุ: Android 12 ขึ้นไปยังย้ายข้อมูลแบบเครื่องต่อเครื่อง (ต่อสาย/Wi-Fi ตอนตั้งค่าเครื่องใหม่) ได้
+        ซึ่งข้อมูลไม่ผ่าน cloud
+    -->
     <application
         android:name=".SlipTrackerApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.SlipTracker">

@@ -107,6 +107,7 @@ GitHub Actions รัน unit test ให้อัตโนมัติทุก
 
 - **ประมวลผลในเครื่องทั้งหมด:** ML Kit ใช้โมเดลที่อยู่ในแอป ไม่ต้องต่อเน็ต
 - **แอปไม่มีสิทธิ์ `INTERNET`:** ML Kit พ่วง library ส่งสถิติการใช้งานที่เพิ่มสิทธิ์นี้มาให้เอง จึงตัดออกด้วย `tools:node="remove"` ใน [AndroidManifest.xml](app/src/main/AndroidManifest.xml)
+- **ปิด Android Auto Backup:** ระบบจะไม่สำรองฐานข้อมูลและรูปสลิปขึ้น Google Drive (`android:allowBackup="false"`)
 - **เข้าถึงคลังรูปแบบจำกัด:** Photo Picker ให้แอปเห็นเฉพาะรูปที่ผู้ใช้เลือก
 - **ไม่มีสลิปจริงใน repo:** test ที่ใช้ข้อความ OCR จากสลิปจริงเปลี่ยนรหัสอ้างอิง เลขบัญชี และชื่อเป็นค่าปลอมแล้ว
 
