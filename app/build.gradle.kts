@@ -1,0 +1,88 @@
+// build.gradle.kts ของ module "app": ตั้งค่าตัวแอปจริง
+
+plugins {
+    alias(libs.plugins.android.application)  // ทำให้ module นี้ build เป็นแอป Android (.apk)
+    alias(libs.plugins.kotlin.compose)       // Compose compiler: แปลง @Composable ให้ทำงานได้
+    alias(libs.plugins.ksp)                  // KSP: อ่าน annotation ของ Room (@Entity, @Dao) แล้วสร้างโค้ด SQL ให้
+    // หมายเหตุ: AGP 9 มี Kotlin ในตัวแล้ว จึงไม่ต้องใส่ plugin org.jetbrains.kotlin.android
+}
+
+android {
+    namespace = "com.chayakorn.sliptracker"  // package ของคลาส R และ BuildConfig
+    // ใช้ API ของ Android 17 (37.1) ตอน compile เพราะ Compose 1.13 ต้องการ 37.1 ขึ้นไป
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
+
+    defaultConfig {
+        applicationId = "com.chayakorn.sliptracker"  // ID ของแอปบนเครื่อง (ห้ามซ้ำกับแอปอื่น)
+        minSdk = 26        // Android 8.0 ขึ้นไปถึงจะติดตั้งได้
+        targetSdk = 37     // แอปทดสอบกับพฤติกรรมของ Android 17 แล้ว
+        versionCode = 1    // เลขเวอร์ชันสำหรับเครื่อง (เพิ่มทุกครั้งที่ปล่อยเวอร์ชันใหม่)
+        versionName = "0.1.0"  // เลขเวอร์ชันที่คนเห็น
+
+        // ตัวรัน test ใน src/androidTest (test ที่ต้องรันบน emulator/มือถือ)
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false  // ยังไม่ย่อ/ซ่อนโค้ด ตอนนี้ยังไม่ต้อง
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.activity.compose)  // setContent { } สำหรับวาง Compose ใน Activity
+    implementation(libs.androidx.lifecycle.viewmodel.compose)  // viewModel() ใน Composable
+    implementation(libs.androidx.lifecycle.runtime.compose)    // collectAsStateWithLifecycle()
+    implementation(libs.androidx.navigation.compose)           // NavHost: สลับหน้าจอ
+
+    // Compose: BOM (Bill of Materials) กำหนดเวอร์ชันให้ library Compose ทุกตัวเข้ากันได้
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.graphics)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.material3)
+
+    // Coil: library แสดงรูปจาก Uri ใน Compose (AsyncImage) โดยโหลดรูปนอก main thread ให้เอง
+    implementation(libs.coil.compose)
+
+    // ML Kit Barcode Scanning: อ่าน QR จากรูป ประมวลผลในเครื่องทั้งหมด
+    implementation(libs.mlkit.barcode.scanning)
+    // ML Kit Text Recognition: OCR อ่านตัวอักษรละตินและตัวเลขจากรูป (ภาษาไทยอ่านไม่ได้)
+    implementation(libs.mlkit.text.recognition)
+    // ExifInterface ของ AndroidX: อ่าน EXIF จาก InputStream ได้ (ใช้กับ Uri ของ Photo Picker)
+    implementation(libs.androidx.exifinterface)
+    // ทำให้เขียน task.await() แทน callback addOnSuccessListener { } ได้
+    implementation(libs.kotlinx.coroutines.play.services)
+
+    // Room: ฐานข้อมูลในเครื่อง
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)       // ให้ DAO ใช้ suspend fun และ Flow ได้
+    ksp(libs.androidx.room.compiler)             // สร้างโค้ด SQL จาก @Dao ตอน compile
+
+    // ใช้เฉพาะตอน debug: ทำให้ @Preview แสดงใน Android Studio ได้
+    debugImplementation(libs.androidx.compose.ui.tooling)
+
+    // ใช้เฉพาะตอนรัน unit test (โฟลเดอร์ src/test) ไม่ถูกใส่ในแอปจริง
+    testImplementation(libs.junit)
+
+    // ใช้เฉพาะตอนรัน instrumented test บนเครื่อง Android (โฟลเดอร์ src/androidTest)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+}

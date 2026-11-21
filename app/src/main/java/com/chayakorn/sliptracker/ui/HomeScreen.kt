@@ -1,0 +1,195 @@
+package com.chayakorn.sliptracker.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.chayakorn.sliptracker.data.TransactionEntity
+import com.chayakorn.sliptracker.domain.AmountInput
+import com.chayakorn.sliptracker.ui.theme.SlipTrackerTheme
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+
+/**
+ * หน้าแรก (ส่วนที่เชื่อมกับ ViewModel)
+ *
+ * @param message ข้อความผลจากหน้าอื่น เช่น "บันทึกแล้ว ..." (Navigation ส่งกลับมาให้)
+ */
+@Composable
+fun HomeScreen(
+    message: String?,
+    onAddSlipClick: () -> Unit,
+    onMonthClick: () -> Unit,
+    onTransactionClick: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: HomeViewModel = viewModel(),
+) {
+    val today by viewModel.todayState.collectAsStateWithLifecycle()
+    HomeContent(
+        today = today,
+        message = message,
+        onAddSlipClick = onAddSlipClick,
+        onMonthClick = onMonthClick,
+        onTransactionClick = onTransactionClick,
+        modifier = modifier,
+    )
+}
+
+/**
+ * หน้าแรก (ส่วนวาดล้วน): ยอดรวมวันนี้ + ปุ่ม + รายการวันนี้
+ *
+ * @param today null = กำลังโหลด
+ */
+@Composable
+fun HomeContent(
+    today: TodayUiState?,
+    message: String?,
+    onAddSlipClick: () -> Unit,
+    onMonthClick: () -> Unit,
+    onTransactionClick: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = "Slip Tracker",
+            style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.padding(top = 16.dp),
+        )
+
+        TodayTotalCard(today)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = onAddSlipClick, modifier = Modifier.weight(1f)) { Text("เพิ่มสลิป") }
+            OutlinedButton(onClick = onMonthClick, modifier = Modifier.weight(1f)) { Text("สรุปเดือน") }
+        }
+
+        if (message != null) {
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        }
+
+        Text("รายการวันนี้", style = MaterialTheme.typography.titleMedium)
+
+        when {
+            today == null -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            today.items.isEmpty() -> Text(
+                "วันนี้ยังไม่มีรายการ กด \"เพิ่มสลิป\" เพื่อเริ่ม",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            else -> TransactionList(
+                items = today.items,
+                onTransactionClick = onTransactionClick,
+                // weight(1f) = ให้รายการกินพื้นที่ที่เหลือทั้งหมด แล้วเลื่อนในตัวเอง
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/** การ์ดยอดรวมวันนี้ ตัวเลขใหญ่ ๆ */
+@Composable
+private fun TodayTotalCard(today: TodayUiState?) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "ใช้ไปวันนี้" + (today?.let { " (${it.date.format(DATE_FORMAT)})" } ?: ""),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                text = today?.let { "${AmountInput.formatForDisplay(it.total)} บาท" } ?: "-",
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "${today?.items?.size ?: 0} รายการ",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+/**
+ * รายการแบบ LazyColumn
+ *
+ * Column ธรรมดาสร้าง UI ของทุกแถวทันที ถ้ามี 1,000 แถวก็สร้าง 1,000 แถว
+ * LazyColumn สร้างเฉพาะแถวที่มองเห็นบนจอ เลื่อนไปค่อยสร้างเพิ่ม (เหมือน VirtualizingStackPanel ใน WPF)
+ * ข้อห้าม: ห้ามวาง LazyColumn ใน Column ที่ใช้ verticalScroll เพราะความสูงจะไม่จำกัด แอปจะ crash
+ */
+@Composable
+private fun TransactionList(
+    items: List<TransactionEntity>,
+    onTransactionClick: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(bottom = 16.dp),
+    ) {
+        // key = บอก Compose ว่าแถวไหนคือรายการไหน (ใช้ id) เวลารายการเพิ่ม/ลบ จะได้ไม่วาดใหม่ทั้งหมด
+        items(items, key = { it.id }) { tx ->
+            TransactionRow(tx, onClick = { onTransactionClick(tx.id) })
+            HorizontalDivider()
+        }
+    }
+}
+
+@Preview(showBackground = true, heightDp = 700)
+@Composable
+private fun HomeContentPreview() {
+    val today = LocalDate.of(2026, 11, 21)
+    fun millis(h: Int, m: Int) =
+        LocalDateTime.of(2026, 11, 21, h, m).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    SlipTrackerTheme {
+        HomeContent(
+            today = TodayUiState(
+                date = today,
+                items = listOf(
+                    TransactionEntity(id = 2, slipKey = "b", txnTime = millis(17, 45), amount = 1250.0, category = "เดินทาง"),
+                    TransactionEntity(id = 1, slipKey = "a", txnTime = millis(13, 20), amount = 45.0, category = "อาหาร", note = "ข้าวมันไก่"),
+                ),
+            ),
+            message = null,
+            onAddSlipClick = {},
+            onMonthClick = {},
+            onTransactionClick = {},
+        )
+    }
+}

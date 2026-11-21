@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ธีมระดับ Android (ก่อน Compose เริ่มวาด) ใช้แค่ให้ไม่มีแถบ ActionBar ซ้อน
+         สีและฟอนต์จริงกำหนดใน Compose (ui/theme/Theme.kt) -->
+    <style name="Theme.SlipTracker" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
