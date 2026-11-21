@@ -68,7 +68,7 @@ app/src/main/java/com/chayakorn/sliptracker/
 |---|---|
 | ภาษา / UI | Kotlin, Jetpack Compose (Material 3), Navigation Compose |
 | สถาปัตยกรรม | ViewModel, StateFlow, Coroutines / Flow |
-| ฐานข้อมูล | Room 2.8 (KSP) |
+| ฐานข้อมูล | Room 2.8 (KSP) พร้อม migration และ schema export, เงินเก็บเป็นสตางค์ (`Long`) |
 | อ่านสลิป | ML Kit Barcode Scanning + Text Recognition (bundled), ExifInterface |
 | แสดงรูป | Coil 3 |
 | Build | Android Gradle Plugin 9.3 (built-in Kotlin), Gradle 9.5, version catalog |
@@ -93,10 +93,10 @@ minSdk 26 (Android 8.0) / targetSdk 37
 ## Test
 
 ```powershell
-# unit test 49 ข้อ (รันบนคอม ไม่ต้องใช้ emulator)
+# unit test 50 ข้อ (รันบนคอม ไม่ต้องใช้ emulator)
 .\gradlew.bat :app:testDebugUnitTest
 
-# instrumented test ของ Room 7 ข้อ (ต้องเปิด emulator/มือถือไว้ และข้อมูลในแอปจะถูกล้าง)
+# instrumented test ของ Room 9 ข้อ รวม migration test (ต้องเปิด emulator/มือถือไว้ และข้อมูลในแอปจะถูกล้าง)
 .\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
