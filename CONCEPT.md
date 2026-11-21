@@ -2,7 +2,7 @@
 
 > เอกสารส่งต่องานให้ Claude Code
 > อัปเดตล่าสุด: 21 พ.ย. 2026
-> สถานะ: **MVP v1 ครบขั้น 0–10** (branch `feature/mvp-v1`) ทดสอบบน Android Emulator แล้ว ยังไม่ได้ลองบนมือถือจริง
+> สถานะ: **MVP v1 ครบขั้น 0–10** (merge เข้า `main` แล้ว) ทดสอบบน Android Emulator แล้ว ยังไม่ได้ลองบนมือถือจริง
 
 ---
 
@@ -222,8 +222,8 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 ## 10. สิ่งที่มีอยู่แล้ว
 
 - **GitHub repo:** `https://github.com/Chayakorn05/slip-tracker` (Private)
-  - `main`: เอกสารนี้
-  - `feature/mvp-v1`: โค้ดแอป MVP ขั้น 0–10 (commit ในเครื่อง ยังไม่ได้ push)
+  - `main`: โค้ดแอป MVP ขั้น 0–10 (merge จาก PR #1) + เอกสารนี้ + [README.md](README.md)
+  - GitHub Actions (`.github/workflows/unit-tests.yml`) รัน unit test ทุกครั้งที่ push เข้า `main` และทุก Pull Request
 - **Prototype Python** (`slip-tracker.zip`): CLI สแกนสลิปด้วย Tesseract + OpenCV + SQLite บนคอม
   ไม่ใช้ในแอป Android แต่มี logic ให้อ้างอิง: regex ยอดเงิน, การแปลงวันที่ไทย, การกันซ้ำด้วย QR, schema และ test case
   ทดสอบผ่าน 28 ข้อ แต่ทดสอบกับ **สลิปจำลองเท่านั้น** (ยังไม่ได้นำไฟล์นี้เข้ามาในโปรเจกต์ Android)
@@ -241,6 +241,8 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 
 ## 12. ข้อจำกัดที่รู้แล้ว / งานที่น่าทำต่อ
 
+ทำแล้วหลัง MVP: merge PR #1, `.gitattributes` (ให้ `gradlew` เป็น LF และ executable), GitHub Actions รัน unit test, README พร้อมภาพหน้าจอ
+
 - **ทดสอบบนมือถือจริง** และกับสลิปธนาคารอื่น (KBank, SCB ฯลฯ) แล้วเพิ่ม test case
 - **Process death:** ถ้าระบบปิดแอปทิ้งตอนอยู่เบื้องหลัง ค่าในฟอร์มและคิวสลิปที่เหลือจะหาย → เก็บใน `SavedStateHandle`
 - **imageUri อาจหมดอายุ** → ถ้าจะแสดงรูปสลิปย้อนหลัง ต้องคัดลอกรูปย่อเก็บในแอป
@@ -250,5 +252,4 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 - **ชื่อเดือนแสดงปี ค.ศ.** (พฤศจิกายน 2026) ถ้าต้องการ พ.ศ. ต้องใช้ปฏิทินพุทธ
 - **ลบแล้วกู้คืนไม่ได้** (มีแค่หน้าต่างยืนยัน ไม่มี Undo)
 - **APK ใหญ่ ~76 MB** เพราะ ML Kit แบบ bundled มีโมเดลและ native library ทุก CPU → แยก APK ตาม ABI หรือใช้ App Bundle
-- **เพิ่ม `.gitattributes`** ให้ `gradlew` ใช้ line ending แบบ LF เสมอ (สำคัญถ้า build บน Linux/CI)
 - **เปลี่ยนเงินเป็นสตางค์ (`Long`)** เป็นบทเรียนเรื่องทศนิยมของเงิน
