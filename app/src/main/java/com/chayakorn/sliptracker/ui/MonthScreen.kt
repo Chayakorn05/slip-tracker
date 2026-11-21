@@ -20,6 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -29,6 +32,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.sliptracker.data.CategoryTotal
 import com.chayakorn.sliptracker.data.DailyTotal
 import com.chayakorn.sliptracker.domain.AmountInput
+import com.chayakorn.sliptracker.domain.ChartMath
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -46,6 +50,8 @@ fun MonthScreen(
     viewModel: MonthViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // วันที่เลือกในกราฟ (C2): เปลี่ยนเดือนแล้วล้างการเลือก (key = เดือน) และรอดตอนหมุนจอ (rememberSaveable)
+    var selectedDay by rememberSaveable(state?.month) { mutableStateOf<Int?>(null) }
 
     Column(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         ScreenHeader(title = "สรุปเดือน", onBack = onBack, modifier = Modifier.padding(top = 8.dp))
@@ -92,6 +98,19 @@ fun MonthScreen(
                 return@LazyColumn
             }
 
+            item { SectionTitle("ใช้จ่ายรายวัน") }
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    DailySpendingChart(
+                        series = current.dailySeries,
+                        month = current.month,
+                        selectedDay = selectedDay,
+                        onSelectDay = { selectedDay = it },
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+
             item { SectionTitle("แยกตามหมวด") }
             items(current.categoryTotals, key = { "cat-${it.category}" }) { CategoryRow(it, current.totalSatang) }
 
@@ -131,23 +150,29 @@ private fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
 }
 
-/** 1 หมวด: ชื่อ, จำนวน, ยอด, และสัดส่วน % ของทั้งเดือน */
+/**
+ * 1 หมวด: ชื่อ, จำนวน, % และยอด แล้วมีแท่งสัดส่วนอยู่ใต้ชื่อ (C2)
+ * เรียงจากมากไปน้อยอยู่แล้ว (SQL ORDER BY) ทุกแท่งเริ่มจากซ้ายเหมือนกัน จึงเทียบความยาวกันได้ง่าย
+ * (อ่านง่ายกว่ากราฟวงกลม ที่ต้องเทียบมุมซึ่งสายตาคนกะได้ไม่แม่น)
+ */
 @Composable
 private fun CategoryRow(item: CategoryTotal, monthTotalSatang: Long) {
-    // แปลงเป็น Double เฉพาะตอนคำนวณ % เพื่อแสดงผล (ไม่ได้เก็บค่านี้ จึงไม่มีปัญหาเรื่องคลาดเคลื่อนสะสม)
-    val percent = if (monthTotalSatang > 0) item.totalSatang.toDouble() / monthTotalSatang * 100 else 0.0
-    Row(
+    val fraction = ChartMath.fraction(item.totalSatang, monthTotalSatang)
+    Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("${item.category} (${item.count})", modifier = Modifier.weight(1f))
-        Text(
-            "%.0f%%".format(percent),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(end = 12.dp),
-        )
-        Text(AmountInput.formatForDisplay(item.totalSatang), fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${item.category} (${item.count})", modifier = Modifier.weight(1f))
+            Text(
+                "%.0f%%".format(fraction * 100),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 12.dp),
+            )
+            Text(AmountInput.formatForDisplay(item.totalSatang), fontWeight = FontWeight.SemiBold)
+        }
+        ShareBar(fraction)
     }
 }
 

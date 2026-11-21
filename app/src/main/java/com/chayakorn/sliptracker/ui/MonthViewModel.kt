@@ -7,7 +7,9 @@ import com.chayakorn.sliptracker.SlipTrackerApp
 import com.chayakorn.sliptracker.data.CategoryTotal
 import com.chayakorn.sliptracker.data.DailyTotal
 import com.chayakorn.sliptracker.data.TransactionEntity
+import com.chayakorn.sliptracker.domain.ChartMath
 import com.chayakorn.sliptracker.domain.TimeRange
+import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,6 +34,13 @@ data class MonthUiState(
      * จัดกลุ่มรายการตามวัน key = "2026-11-21" (ตรงกับ DailyTotal.day ที่ SQL สร้าง)
      * groupBy = แบ่ง list เป็น Map ตาม key (เหมือน GroupBy ใน LINQ) และลำดับในแต่ละกลุ่มยังเหมือนเดิม
      */
+    /** ยอดรายวันครบทุกวันของเดือน (วันที่ไม่มีรายการ = 0) สำหรับกราฟแท่ง (C2) */
+    val dailySeries: List<Long>
+        get() = ChartMath.dailySeries(
+            daysInMonth = month.lengthOfMonth(),
+            totalsByDay = dailyTotals.associate { LocalDate.parse(it.day).dayOfMonth to it.totalSatang },
+        )
+
     val itemsByDay: Map<String, List<TransactionEntity>>
         get() = items.groupBy { it.txnTime.toLocalDateTime().toLocalDate().toString() }
 }
