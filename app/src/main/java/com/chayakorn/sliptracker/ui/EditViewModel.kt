@@ -45,7 +45,7 @@ data class EditUiState(
  */
 class EditViewModel(
     application: Application,
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
 ) : AndroidViewModel(application) {
 
     private val repository = (application as SlipTrackerApp).transactionRepository
@@ -63,15 +63,28 @@ class EditViewModel(
             _uiState.value = if (tx == null) {
                 EditUiState(isLoading = false, notFound = true)
             } else {
+                // ถ้าเคยแก้ค้างไว้ก่อนแอปถูกระบบปิดทิ้ง ใช้ค่าที่แก้ไว้ แทนค่าในฐานข้อมูล
+                val hasDraft = savedStateHandle.get<Boolean>(KEY_HAS_DRAFT) == true
                 EditUiState(
                     isLoading = false,
                     original = tx,
-                    amountText = AmountInput.formatForInput(tx.amount),
-                    dateTime = tx.txnTime.toLocalDateTime(),
+                    amountText = if (hasDraft) savedStateHandle[KEY_AMOUNT] ?: "" else AmountInput.formatForInput(tx.amount),
+                    dateTime = savedStateHandle.get<String>(KEY_DATE_TIME)?.takeIf { hasDraft }?.let(LocalDateTime::parse)
+                        ?: tx.txnTime.toLocalDateTime(),
                     // "ไม่ระบุ" ไม่มีชิปให้เลือก จึงแปลงเป็น null (ไม่มีชิปไหนถูกเลือก)
-                    category = tx.category.takeIf { it != UNCATEGORIZED },
-                    note = tx.note.orEmpty(),
+                    category = if (hasDraft) savedStateHandle[KEY_CATEGORY] else tx.category.takeIf { it != UNCATEGORIZED },
+                    note = if (hasDraft) savedStateHandle[KEY_NOTE] ?: "" else tx.note.orEmpty(),
                 )
+            }
+
+            // หลังโหลดเสร็จ: สำเนาค่าในฟอร์มลง SavedStateHandle ทุกครั้งที่ผู้ใช้แก้
+            _uiState.collect { state ->
+                if (state.original == null || state.finishedMessage != null) return@collect
+                savedStateHandle[KEY_HAS_DRAFT] = true
+                savedStateHandle[KEY_AMOUNT] = state.amountText
+                savedStateHandle[KEY_DATE_TIME] = state.dateTime.toString()
+                savedStateHandle[KEY_CATEGORY] = state.category
+                savedStateHandle[KEY_NOTE] = state.note
             }
         }
     }
@@ -133,5 +146,12 @@ class EditViewModel(
 
     companion object {
         const val ARG_ID = "id"
+
+        // key ของฟอร์มที่แก้ค้างไว้ใน SavedStateHandle
+        private const val KEY_HAS_DRAFT = "draft"
+        private const val KEY_AMOUNT = "draft_amount"
+        private const val KEY_DATE_TIME = "draft_date_time"
+        private const val KEY_CATEGORY = "draft_category"
+        private const val KEY_NOTE = "draft_note"
     }
 }

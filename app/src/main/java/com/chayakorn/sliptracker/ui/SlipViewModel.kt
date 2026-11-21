@@ -3,6 +3,7 @@ package com.chayakorn.sliptracker.ui
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.sliptracker.SlipTrackerApp
 import com.chayakorn.sliptracker.data.TransactionEntity
@@ -79,12 +80,30 @@ data class SlipUiState(
             slipKey != null && amount != null && dateTime != null
 }
 
+/** ค่าในฟอร์มที่ผู้ใช้แก้ไว้ เก็บไว้เติมกลับหลังแอปถูกระบบปิดทิ้ง */
+private data class SlipDraft(
+    val slipKey: String?,
+    val amountText: String,
+    val dateTime: LocalDateTime?,
+    val timeSource: TimeSource?,
+    val category: String?,
+    val note: String,
+)
+
 /**
  * ViewModel = "สมอง" ของหน้าจอ เก็บ state และทำงานที่ไม่เกี่ยวกับการวาด
  * - รอดตอนหมุนจอ, งานใน viewModelScope ถูกยกเลิกเองเมื่อปิดหน้าจอจริง
  * - AndroidViewModel = เข้าถึง Application ได้ (ML Kit ต้องใช้ Context, และฐานข้อมูลอยู่ใน SlipTrackerApp)
+ *
+ * SavedStateHandle (A5): ViewModel รอดตอนหมุนจอ แต่ "ไม่รอด" ถ้าระบบปิดแอปทิ้งตอนอยู่เบื้องหลัง
+ * (process death เช่น เปิดกล้องหรือเกมแล้วหน่วยความจำไม่พอ) ค่าที่ใส่ใน SavedStateHandle
+ * ระบบจะเก็บลงดิสก์ให้ และส่งคืนมาตอนผู้ใช้กลับมาที่แอป
+ * ข้อจำกัด: เก็บได้เฉพาะข้อมูลเล็ก ๆ ที่แปลงเป็น Bundle ได้ (ตัวเลข, String, Uri, ArrayList ฯลฯ)
  */
-class SlipViewModel(application: Application) : AndroidViewModel(application) {
+class SlipViewModel(
+    application: Application,
+    private val savedState: SavedStateHandle,
+) : AndroidViewModel(application) {
 
     private val repository: TransactionRepository =
         (application as SlipTrackerApp).transactionRepository
@@ -95,11 +114,23 @@ class SlipViewModel(application: Application) : AndroidViewModel(application) {
     private var processJob: Job? = null
 
     // ----- คิวสลิป -----
-    // เก็บเป็นตัวแปรธรรมดาใน ViewModel ได้ เพราะหน้าจอไม่ต้องวาดจากค่าพวกนี้โดยตรง
-    // (หน้าจอเห็นแค่ queuePosition / queueSize ใน SlipUiState) และ ViewModel รอดตอนหมุนจออยู่แล้ว
+    // ใช้งานผ่านตัวแปรธรรมดา และ "สำเนา" ลง SavedStateHandle ทุกครั้งที่เปลี่ยน (ดู saveProgress)
     private var queue: List<Uri> = emptyList()
     private var currentIndex = 0
     private var summary = BatchSummary()
+
+    /** ฟอร์มที่กู้คืนมา รอเติมกลับหลังอ่านสลิปใบปัจจุบันเสร็จ (null = ไม่มี) */
+    private var pendingDraft: SlipDraft? = null
+
+    init {
+        restoreProgress()
+
+        // ทุกครั้งที่ state เปลี่ยน ให้สำเนาค่าในฟอร์มลง SavedStateHandle
+        // (collect = ฟัง Flow ไปเรื่อย ๆ จนกว่า ViewModel จะถูกล้าง)
+        viewModelScope.launch {
+            _uiState.collect { saveDraft(it) }
+        }
+    }
 
     /**
      * ผู้ใช้เลือกรูปมา 1 ใบหรือหลายใบ: เริ่มคิวใหม่ แล้วเปิดใบแรก
@@ -110,6 +141,8 @@ class SlipViewModel(application: Application) : AndroidViewModel(application) {
         queue = uris.distinct()
         currentIndex = 0
         summary = BatchSummary()
+        pendingDraft = null
+        saveProgress()
         processCurrent()
     }
 
@@ -117,10 +150,68 @@ class SlipViewModel(application: Application) : AndroidViewModel(application) {
     private fun goToNext() {
         currentIndex++
         if (currentIndex < queue.size) {
+            saveProgress()
             processCurrent()
         } else {
+            clearSavedState()  // จบคิวแล้ว ไม่ต้องกู้คืนอะไรอีก
             _uiState.value = SlipUiState(finished = true, message = summary.toMessage())
         }
+    }
+
+    // ----- บันทึก / กู้คืน (SavedStateHandle) -----
+
+    /** สำเนาคิว ตำแหน่ง และผลสรุปที่นับไว้ */
+    private fun saveProgress() {
+        savedState[KEY_QUEUE] = ArrayList(queue)  // ต้องเป็น ArrayList ถึงจะใส่ Bundle ได้
+        savedState[KEY_INDEX] = currentIndex
+        savedState[KEY_SUM_SAVED] = summary.saved
+        savedState[KEY_SUM_TOTAL] = summary.savedTotal
+        savedState[KEY_SUM_SKIPPED] = summary.skipped
+        savedState[KEY_SUM_DUPLICATES] = summary.duplicates
+    }
+
+    /** สำเนาค่าในฟอร์มของใบปัจจุบัน (ข้ามตอนยังไม่มีรูป หรือกำลังอ่านสลิป เพราะฟอร์มยังว่าง) */
+    private fun saveDraft(state: SlipUiState) {
+        if (state.imageUri == null || state.isProcessing) return
+        savedState[KEY_DRAFT_INDEX] = currentIndex  // ฟอร์มนี้เป็นของใบที่เท่าไร
+        savedState[KEY_DRAFT_SLIP_KEY] = state.slipKey
+        savedState[KEY_DRAFT_AMOUNT] = state.amountText
+        savedState[KEY_DRAFT_DATE_TIME] = state.dateTime?.toString()  // ISO เช่น "2026-11-20T19:43"
+        savedState[KEY_DRAFT_TIME_SOURCE] = state.timeSource?.name
+        savedState[KEY_DRAFT_CATEGORY] = state.category
+        savedState[KEY_DRAFT_NOTE] = state.note
+    }
+
+    /** ตอนสร้าง ViewModel: ถ้ามีคิวค้างอยู่ (แปลว่าแอปเพิ่งถูกปิดทิ้ง) ให้ทำต่อจากเดิม */
+    private fun restoreProgress() {
+        val savedQueue: ArrayList<Uri> = savedState[KEY_QUEUE] ?: return
+        val index: Int = savedState[KEY_INDEX] ?: return
+        if (index !in savedQueue.indices) return
+
+        queue = savedQueue
+        currentIndex = index
+        summary = BatchSummary(
+            saved = savedState[KEY_SUM_SAVED] ?: 0,
+            savedTotal = savedState[KEY_SUM_TOTAL] ?: 0.0,
+            skipped = savedState[KEY_SUM_SKIPPED] ?: 0,
+            duplicates = savedState[KEY_SUM_DUPLICATES] ?: 0,
+        )
+        // ฟอร์มที่เก็บไว้ต้องเป็นของใบเดียวกันเท่านั้น
+        if (savedState.get<Int>(KEY_DRAFT_INDEX) == index) {
+            pendingDraft = SlipDraft(
+                slipKey = savedState[KEY_DRAFT_SLIP_KEY],
+                amountText = savedState[KEY_DRAFT_AMOUNT] ?: "",
+                dateTime = savedState.get<String>(KEY_DRAFT_DATE_TIME)?.let(LocalDateTime::parse),
+                timeSource = savedState.get<String>(KEY_DRAFT_TIME_SOURCE)?.let(TimeSource::valueOf),
+                category = savedState[KEY_DRAFT_CATEGORY],
+                note = savedState[KEY_DRAFT_NOTE] ?: "",
+            )
+        }
+        processCurrent()
+    }
+
+    private fun clearSavedState() {
+        savedState.keys().forEach { savedState.remove<Any>(it) }
     }
 
     /** อ่านสลิปใบปัจจุบันในคิว: ล้างฟอร์ม แล้วอ่าน QR, OCR, เวลาไฟล์, hash ของไฟล์ พร้อมกัน */
@@ -153,9 +244,14 @@ class SlipViewModel(application: Application) : AndroidViewModel(application) {
             val imageTime: Result<ImageTime?> = timeJob.await()
             val hash = hashJob.await()
 
+            // ฟอร์มที่กู้คืนมาจาก process death (ถ้ามี) ใช้ครั้งเดียวแล้วทิ้ง
+            val draft = pendingDraft
+            pendingDraft = null
+
             // กันซ้ำ: สร้าง key แล้วถามฐานข้อมูลว่าเคยบันทึกหรือยัง
+            // ถ้าอ่านไฟล์ไม่ได้แล้ว (สิทธิ์ของ Photo Picker อาจหมดหลังแอปถูกปิด) ใช้ key ที่เคยคำนวณไว้แทน
             val qrTexts = qr.getOrDefault(emptyList())
-            val slipKey = SlipKey.of(qrTexts, hash.getOrNull())
+            val slipKey = SlipKey.of(qrTexts, hash.getOrNull()) ?: draft?.slipKey
             val alreadySaved = slipKey?.let { repository.findBySlipKey(it) }
 
             val blocks = ocr.getOrDefault(emptyList())
@@ -170,14 +266,17 @@ class SlipViewModel(application: Application) : AndroidViewModel(application) {
                 if (slipKey == null) "สร้างตัวกันซ้ำไม่ได้ (ไม่มี QR และอ่านไฟล์ไม่ได้) จึงบันทึกไม่ได้" else null,
             )
 
+            // ถ้ามีฟอร์มที่ผู้ใช้แก้ไว้ ใช้ค่านั้นแทนค่าที่แอปเดา
             _uiState.update {
                 it.copy(
                     isProcessing = false,
                     slipKey = slipKey,
                     alreadySaved = alreadySaved,
-                    amountText = amount?.let(AmountInput::formatForInput).orEmpty(),
-                    dateTime = time.dateTime,
-                    timeSource = time.source,
+                    amountText = draft?.amountText ?: amount?.let(AmountInput::formatForInput).orEmpty(),
+                    dateTime = draft?.dateTime ?: time.dateTime,
+                    timeSource = draft?.timeSource ?: time.source,
+                    category = draft?.category,
+                    note = draft?.note.orEmpty(),
                     qrTexts = qrTexts,
                     ocrBlocks = blocks,
                     readErrors = errors,
@@ -261,6 +360,23 @@ class SlipViewModel(application: Application) : AndroidViewModel(application) {
         } catch (e: Exception) {
             Result.failure(e)
         }
+
+    /** ชื่อ key ใน SavedStateHandle (private const = ค่าคงที่ใช้ได้เฉพาะในคลาสนี้) */
+    private companion object {
+        const val KEY_QUEUE = "queue"
+        const val KEY_INDEX = "index"
+        const val KEY_SUM_SAVED = "sum_saved"
+        const val KEY_SUM_TOTAL = "sum_total"
+        const val KEY_SUM_SKIPPED = "sum_skipped"
+        const val KEY_SUM_DUPLICATES = "sum_duplicates"
+        const val KEY_DRAFT_INDEX = "draft_index"
+        const val KEY_DRAFT_SLIP_KEY = "draft_slip_key"
+        const val KEY_DRAFT_AMOUNT = "draft_amount"
+        const val KEY_DRAFT_DATE_TIME = "draft_date_time"
+        const val KEY_DRAFT_TIME_SOURCE = "draft_time_source"
+        const val KEY_DRAFT_CATEGORY = "draft_category"
+        const val KEY_DRAFT_NOTE = "draft_note"
+    }
 }
 
 val DISPLAY_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
