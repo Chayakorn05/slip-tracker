@@ -98,6 +98,10 @@ interface TransactionDao {
     )
     fun observeCategoryTotals(start: Long, end: Long): Flow<List<CategoryTotal>>
 
+    /** ทุกรายการ เรียงตามเวลา (ใช้ตอนสำรอง/ส่งออก C1) */
+    @Query("SELECT * FROM transactions ORDER BY txnTime")
+    suspend fun getAll(): List<TransactionEntity>
+
     /** ทุกรายการ ใหม่สุดอยู่บน */
     @Query("SELECT * FROM transactions ORDER BY txnTime DESC")
     fun observeAll(): Flow<List<TransactionEntity>>

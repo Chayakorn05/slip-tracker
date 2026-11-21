@@ -18,6 +18,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -47,6 +48,7 @@ fun HomeScreen(
     message: String?,
     onAddSlipClick: () -> Unit,
     onMonthClick: () -> Unit,
+    onDataClick: () -> Unit,
     onTransactionClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = viewModel(),
@@ -57,6 +59,7 @@ fun HomeScreen(
         message = message,
         onAddSlipClick = onAddSlipClick,
         onMonthClick = onMonthClick,
+        onDataClick = onDataClick,
         onTransactionClick = onTransactionClick,
         modifier = modifier,
     )
@@ -73,6 +76,7 @@ fun HomeContent(
     message: String?,
     onAddSlipClick: () -> Unit,
     onMonthClick: () -> Unit,
+    onDataClick: () -> Unit,
     onTransactionClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -94,6 +98,7 @@ fun HomeContent(
             Button(onClick = onAddSlipClick, modifier = Modifier.weight(1f)) { Text("เพิ่มสลิป") }
             OutlinedButton(onClick = onMonthClick, modifier = Modifier.weight(1f)) { Text("สรุปเดือน") }
         }
+        TextButton(onClick = onDataClick) { Text("สำรอง / ส่งออกข้อมูล") }
 
         if (message != null) {
             Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
@@ -189,6 +194,7 @@ private fun HomeContentPreview() {
             message = null,
             onAddSlipClick = {},
             onMonthClick = {},
+            onDataClick = {},
             onTransactionClick = {},
         )
     }

@@ -19,6 +19,7 @@ object Routes {
     const val HOME = "home"
     const val ADD_SLIP = "add"
     const val MONTH = "month"
+    const val DATA = "data"  // สำรอง / ส่งออก / กู้คืน (C1)
     const val EDIT = "edit/{${EditViewModel.ARG_ID}}"  // {id} = ส่วนที่เปลี่ยนได้ (argument)
 
     fun edit(id: Long) = "edit/$id"
@@ -54,12 +55,17 @@ fun AppNavHost(modifier: Modifier = Modifier) {
                 message = message,
                 onAddSlipClick = { navController.navigate(Routes.ADD_SLIP) },
                 onMonthClick = { navController.navigate(Routes.MONTH) },
+                onDataClick = { navController.navigate(Routes.DATA) },
                 onTransactionClick = { id -> navController.navigate(Routes.edit(id)) },
             )
         }
 
         composable(Routes.ADD_SLIP) {
             AddSlipScreen(onFinished = { message -> navController.finishWith(message) })
+        }
+
+        composable(Routes.DATA) {
+            DataScreen(onBack = { navController.popBackStack() })
         }
 
         composable(Routes.MONTH) {

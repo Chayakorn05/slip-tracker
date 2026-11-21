@@ -1,0 +1,117 @@
+package com.chayakorn.sliptracker.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+/**
+ * หน้า "ข้อมูล" (C1): ส่งออก CSV, สำรองข้อมูล, กู้คืน
+ *
+ * ใช้ Storage Access Framework ผ่าน ActivityResultContracts:
+ * - CreateDocument = เปิดหน้าต่าง "บันทึกเป็น" ให้ผู้ใช้เลือกโฟลเดอร์และตั้งชื่อไฟล์ ได้ Uri กลับมาเขียน
+ * - OpenDocument = เปิดหน้าต่างเลือกไฟล์ ได้ Uri กลับมาอ่าน
+ * (คล้าย SaveFileDialog / OpenFileDialog ใน WPF)
+ */
+@Composable
+fun DataScreen(
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: DataViewModel = viewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // ชนิดไฟล์ (MIME type) บอกระบบว่าเป็นไฟล์อะไร ระบบจะเสนอแอปที่เปิดไฟล์นั้นได้
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        uri?.let(viewModel::exportCsv)  // null = ผู้ใช้กดยกเลิก
+    }
+    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        uri?.let(viewModel::backup)
+    }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(viewModel::restore)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        ScreenHeader(title = "ข้อมูล", onBack = onBack)
+
+        Section(
+            title = "ส่งออกเป็น CSV",
+            description = "เปิดดูใน Excel หรือ Google Sheets ได้ (วันที่, เวลา, ยอดเงิน, หมวด, หมายเหตุ)",
+        ) {
+            Button(
+                onClick = { exportLauncher.launch(viewModel.suggestedCsvName()) },
+                enabled = !state.isWorking,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("ส่งออก CSV") }
+        }
+
+        Section(
+            title = "สำรองข้อมูล",
+            description = "บันทึกทุกรายการและรูปสลิปเป็นไฟล์ .zip\n" +
+                "แอปนี้ไม่สำรองขึ้น cloud ให้อัตโนมัติ ถ้าเปลี่ยนเครื่องหรือลบแอป ต้องใช้ไฟล์นี้กู้คืน",
+        ) {
+            Button(
+                onClick = { backupLauncher.launch(viewModel.suggestedBackupName()) },
+                enabled = !state.isWorking,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("สำรองข้อมูล") }
+        }
+
+        Section(
+            title = "กู้คืนจากไฟล์สำรอง",
+            description = "รวมกับข้อมูลที่มีอยู่ ไม่ลบของเดิม รายการที่มีอยู่แล้วจะข้าม",
+        ) {
+            OutlinedButton(
+                // รับทั้ง application/zip และ octet-stream เพราะบางแอปจัดการไฟล์ระบุชนิด .zip ไม่ตรง
+                onClick = { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
+                enabled = !state.isWorking,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("เลือกไฟล์สำรอง...") }
+        }
+
+        if (state.isWorking) CircularProgressIndicator()
+        state.message?.let { message ->
+            Text(
+                text = message,
+                color = if (state.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+/** การ์ด 1 หัวข้อ: ชื่อ + คำอธิบาย + ปุ่ม */
+@Composable
+private fun Section(title: String, description: String, content: @Composable () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            content()
+        }
+    }
+}
