@@ -98,6 +98,10 @@ interface TransactionDao {
     )
     fun observeCategoryTotals(start: Long, end: Long): Flow<List<CategoryTotal>>
 
+    /** ชื่อไฟล์รูปย่อที่ยังมีรายการใช้อยู่ (ใช้เก็บกวาดไฟล์ขยะ B4) */
+    @Query("SELECT thumbnailFile FROM transactions WHERE thumbnailFile IS NOT NULL")
+    suspend fun thumbnailNames(): List<String>
+
     /** ทุกรายการ เรียงตามเวลา (ใช้ตอนสำรอง/ส่งออก C1) */
     @Query("SELECT * FROM transactions ORDER BY txnTime")
     suspend fun getAll(): List<TransactionEntity>

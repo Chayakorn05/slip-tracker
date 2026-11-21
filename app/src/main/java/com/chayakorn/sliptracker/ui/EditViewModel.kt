@@ -33,6 +33,7 @@ data class EditUiState(
     val isWorking: Boolean = false,            // กำลังบันทึก/ลบ
     val error: String? = null,
     val finishedMessage: String? = null,       // ไม่ null = เสร็จแล้ว ปิดหน้าจอได้
+    val finishedByDelete: Boolean = false,     // true = จบเพราะลบ (หน้าก่อนหน้าจะแสดง Snackbar ให้เลิกทำได้)
 ) {
     /** ยอดเงินหน่วยสตางค์ที่แปลงจากช่องกรอก (null = ข้อความใช้ไม่ได้) */
     val amountSatang: Long? get() = AmountInput.parse(amountText)
@@ -125,13 +126,13 @@ class EditViewModel(
 
     fun onDelete() {
         val original = _uiState.value.original ?: return
-        runWork(successMessage = "ลบรายการ ${AmountInput.formatForDisplay(original.amountSatang)} บาท แล้ว") {
+        runWork(successMessage = "ลบรายการ ${AmountInput.formatForDisplay(original.amountSatang)} บาท แล้ว", isDelete = true) {
             repository.delete(original)
         }
     }
 
     /** ทำงานกับฐานข้อมูล แล้วตั้ง finishedMessage ถ้าสำเร็จ หรือ error ถ้าไม่สำเร็จ */
-    private fun runWork(successMessage: String, work: suspend () -> Boolean) {
+    private fun runWork(successMessage: String, isDelete: Boolean = false, work: suspend () -> Boolean) {
         _uiState.update { it.copy(isWorking = true, error = null) }
         viewModelScope.launch {
             val ok = try {
@@ -142,7 +143,7 @@ class EditViewModel(
                 false
             }
             _uiState.update {
-                if (ok) it.copy(isWorking = false, finishedMessage = successMessage)
+                if (ok) it.copy(isWorking = false, finishedMessage = successMessage, finishedByDelete = isDelete)
                 else it.copy(isWorking = false, error = "ทำรายการไม่สำเร็จ (อาจถูกลบไปแล้ว)")
             }
         }

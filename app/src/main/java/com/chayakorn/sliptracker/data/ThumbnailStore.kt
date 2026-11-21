@@ -65,6 +65,11 @@ class ThumbnailStore(context: Context) {
         }
     }
 
+    /** ไฟล์รูปย่อทั้งหมดที่มีอยู่ (ใช้เก็บกวาดไฟล์ขยะ) */
+    suspend fun listFiles(): List<File> = withContext(Dispatchers.IO) {
+        dir.listFiles()?.filter { it.isFile }.orEmpty()
+    }
+
     /** ลบรูปย่อ (ไม่ทำอะไรถ้า name เป็น null หรือไม่มีไฟล์) */
     suspend fun delete(name: String?) {
         if (name == null) return

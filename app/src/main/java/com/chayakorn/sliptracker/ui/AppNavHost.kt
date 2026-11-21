@@ -1,7 +1,14 @@
 package com.chayakorn.sliptracker.ui
 
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -37,8 +44,43 @@ private const val RESULT_MESSAGE = "result_message"
  *   home → month → edit/5 → (ลบ) → กลับมา month
  */
 @Composable
-fun AppNavHost(modifier: Modifier = Modifier) {
+fun AppNavHost(
+    snackbarHostState: SnackbarHostState,
+    modifier: Modifier = Modifier,
+    // ViewModel ที่ขอ "นอก" NavHost = ผูกกับ Activity อยู่ได้ตลอดไม่ว่าจะเปลี่ยนไปหน้าไหน
+    appViewModel: AppViewModel = viewModel(),
+) {
     val navController = rememberNavController()
+    // coroutine scope ที่อยู่ตราบเท่าที่ AppNavHost ยังแสดงอยู่ ใช้รอผลของ Snackbar
+    val scope = rememberCoroutineScope()
+
+    /**
+     * หลังลบ (B4): ปิดหน้าแก้ไข แล้วแสดง Snackbar "ลบแล้ว [เลิกทำ]" ที่หน้าก่อนหน้า
+     * showSnackbar() เป็น suspend fun: รอจนผู้ใช้กดปุ่ม หรือ Snackbar หมดเวลา แล้วคืนผลว่าเกิดอะไรขึ้น
+     */
+    fun onDeleted(message: String) {
+        navController.popBackStack()
+        scope.launch {
+            val result = try {
+                snackbarHostState.showSnackbar(
+                    message = message,
+                    actionLabel = "เลิกทำ",
+                    duration = SnackbarDuration.Long,  // ราว 10 วินาที
+                )
+            } catch (e: CancellationException) {
+                // เช่น หมุนจอระหว่างรอ: Snackbar หายไปโดยไม่ได้เลือก ถือว่ายืนยันการลบ
+                appViewModel.commitDelete()
+                throw e
+            }
+            if (result == SnackbarResult.ActionPerformed) {
+                appViewModel.undoDelete { ok ->
+                    scope.launch { snackbarHostState.showSnackbar(if (ok) "กู้คืนรายการแล้ว" else "กู้คืนไม่สำเร็จ") }
+                }
+            } else {
+                appViewModel.commitDelete()
+            }
+        }
+    }
 
     NavHost(
         navController = navController,
@@ -82,6 +124,7 @@ fun AppNavHost(modifier: Modifier = Modifier) {
         ) {
             EditScreen(
                 onDone = { message -> navController.finishWith(message) },
+                onDeleted = ::onDeleted,
                 onBack = { navController.popBackStack() },
             )
         }

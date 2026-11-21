@@ -7,6 +7,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.chayakorn.sliptracker.ui.AppNavHost
 import com.chayakorn.sliptracker.ui.theme.SlipTrackerTheme
@@ -23,9 +26,18 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             SlipTrackerTheme {
+                // SnackbarHostState = ตัวควบคุมแถบข้อความด้านล่างจอ (Snackbar) ใช้ร่วมกันทุกหน้า
+                val snackbarHostState = remember { SnackbarHostState() }
+
                 // Scaffold = โครงหน้าจอมาตรฐาน innerPadding = ระยะที่ต้องเว้นไม่ให้ทับแถบสถานะ
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    AppNavHost(modifier = Modifier.padding(innerPadding))
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                ) { innerPadding ->
+                    AppNavHost(
+                        snackbarHostState = snackbarHostState,
+                        modifier = Modifier.padding(innerPadding),
+                    )
                 }
             }
         }

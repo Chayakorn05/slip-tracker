@@ -1,4 +1,4 @@
-package com.chayakorn.sliptracker.data
+﻿package com.chayakorn.sliptracker.data
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -56,7 +56,7 @@ class ThumbnailRepositoryTest {
     private fun thumbnailCount() = thumbnailsDir.listFiles()?.size ?: 0
 
     @Test
-    fun addCreatesResizedThumbnail_deleteRemovesIt() = runBlocking {
+    fun addCreatesResizedThumbnail_deleteRemovesIt() = runBlocking<Unit> {
         val result = repository.add(tx("qr:A"), sourceImage = sourceImage)
         assertTrue(result is TransactionRepository.AddResult.Added)
 
@@ -71,12 +71,57 @@ class ThumbnailRepositoryTest {
         assertEquals(576, bounds.outWidth)
         assertEquals(1280, bounds.outHeight)
 
+        // B4: ลบแล้วไฟล์ยังอยู่ (เผื่อกดเลิกทำ) จนกว่าจะ commitDelete
         assertTrue(repository.delete(saved))
+        assertTrue(file.exists())
+        repository.commitDelete()
         assertFalse(file.exists())
     }
 
     @Test
-    fun duplicateDoesNotLeaveExtraFile() = runBlocking {
+    fun undoDeleteBringsBackSameRowAndThumbnail() = runBlocking<Unit> {
+        repository.add(tx("qr:A"), sourceImage = sourceImage)
+        val saved = repository.findBySlipKey("qr:A")!!
+        val file = repository.thumbnailOf(saved)!!
+
+        repository.delete(saved)
+        assertNull(repository.findBySlipKey("qr:A"))
+
+        assertTrue(repository.undoDelete())
+        val restored = repository.findBySlipKey("qr:A")!!
+        assertEquals(saved, restored)          // id, slipKey, ยอด, ชื่อรูป เหมือนเดิมทุกอย่าง
+        assertTrue(file.exists())
+        assertFalse(repository.undoDelete())   // เลิกทำได้ครั้งเดียว
+    }
+
+    @Test
+    fun deletingAnotherCommitsThePreviousPendingDelete() = runBlocking<Unit> {
+        repository.add(tx("qr:A"), sourceImage = sourceImage)
+        repository.add(tx("qr:B"), sourceImage = sourceImage)
+        val a = repository.findBySlipKey("qr:A")!!
+        val fileA = repository.thumbnailOf(a)!!
+
+        repository.delete(a)
+        repository.delete(repository.findBySlipKey("qr:B")!!)  // ลบอีกรายการ: รายการแรกยืนยันการลบทันที
+        assertFalse(fileA.exists())
+        assertTrue(repository.undoDelete())                    // เลิกทำได้เฉพาะรายการล่าสุด (B)
+        assertNull(repository.findBySlipKey("qr:A"))
+    }
+
+    @Test
+    fun cleanupRemovesOnlyOldUnusedFiles() = runBlocking<Unit> {
+        repository.add(tx("qr:A"), sourceImage = sourceImage)             // ไฟล์ที่มีรายการใช้อยู่
+        val oldOrphan = File(thumbnailsDir, "old-orphan.jpg").apply { writeText("x"); setLastModified(0) }
+        val newOrphan = File(thumbnailsDir, "new-orphan.jpg").apply { writeText("x") }  // เพิ่งสร้าง อาจกำลังบันทึกอยู่
+
+        assertEquals(1, repository.cleanupOrphanThumbnails())
+        assertFalse(oldOrphan.exists())
+        assertTrue(newOrphan.exists())
+        assertTrue(repository.thumbnailOf(repository.findBySlipKey("qr:A")!!)!!.exists())
+    }
+
+    @Test
+    fun duplicateDoesNotLeaveExtraFile() = runBlocking<Unit> {
         repository.add(tx("qr:A"), sourceImage = sourceImage)
         assertEquals(1, thumbnailCount())
 
@@ -86,7 +131,7 @@ class ThumbnailRepositoryTest {
     }
 
     @Test
-    fun unreadableImageStillSavesWithoutThumbnail() = runBlocking {
+    fun unreadableImageStillSavesWithoutThumbnail() = runBlocking<Unit> {
         val missing = Uri.fromFile(File(context.cacheDir, "does-not-exist.png"))
         val result = repository.add(tx("qr:B"), sourceImage = missing)
         assertTrue(result is TransactionRepository.AddResult.Added)

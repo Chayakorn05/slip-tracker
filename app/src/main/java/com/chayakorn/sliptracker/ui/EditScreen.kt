@@ -34,11 +34,13 @@ import com.chayakorn.sliptracker.domain.AmountInput
 /**
  * หน้าแก้ไข / ลบรายการ
  *
- * @param onDone เรียกเมื่อบันทึกหรือลบสำเร็จ พร้อมข้อความผล
+ * @param onDone เรียกเมื่อบันทึกการแก้ไขสำเร็จ พร้อมข้อความผล
+ * @param onDeleted เรียกเมื่อลบสำเร็จ (หน้าก่อนหน้าจะแสดง Snackbar ให้กดเลิกทำได้)
  */
 @Composable
 fun EditScreen(
     onDone: (String) -> Unit,
+    onDeleted: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: EditViewModel = viewModel(),
@@ -48,7 +50,8 @@ fun EditScreen(
 
     // งานเสร็จ → ปิดหน้า (LaunchedEffect ใช้ key = finishedMessage จะทำงานเมื่อค่าเปลี่ยนเท่านั้น)
     LaunchedEffect(state.finishedMessage) {
-        state.finishedMessage?.let(onDone)
+        val message = state.finishedMessage ?: return@LaunchedEffect
+        if (state.finishedByDelete) onDeleted(message) else onDone(message)
     }
 
     Column(
