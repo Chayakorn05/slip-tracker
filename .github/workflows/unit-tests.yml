@@ -39,6 +39,12 @@ jobs:
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
+      # build release ด้วย (R8 ย่อโค้ด) ให้รู้ตั้งแต่ใน PR ถ้ากฎ R8 ทำให้ build พัง
+      # บน CI ไม่มี keystore.properties จึง sign ด้วยกุญแจ debug (ไม่ได้เอาไปใช้จริง)
+      # หมายเหตุ: ปัญหา R8 บางอย่างโผล่ตอนรันเท่านั้น (เช่น ML Kit ใน B5) ต้องลองแอป release บนเครื่องด้วย
+      - name: Build release APKs
+        run: ./gradlew :app:assembleRelease --stacktrace
+
       # เก็บรายงาน test ไว้ดาวน์โหลดดูได้ (แม้ test จะไม่ผ่าน)
       - name: Upload test report
         if: always()
