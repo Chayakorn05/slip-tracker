@@ -1,0 +1,48 @@
+# GitHub Actions = เครื่องของ GitHub ที่รันคำสั่งให้อัตโนมัติ (CI: Continuous Integration)
+# ไฟล์นี้: ทุกครั้งที่ push หรือเปิด Pull Request ให้ build และรัน unit test (src/test)
+# ถ้า test ไม่ผ่าน PR จะขึ้นเครื่องหมาย ✗ ให้เห็นก่อน merge
+#
+# ไม่ได้รัน instrumented test (src/androidTest) เพราะต้องใช้ emulator ซึ่งช้าและเปลืองบน CI
+
+name: Unit tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# ถ้า push ใหม่มาก่อนรอบเก่าจะเสร็จ ให้ยกเลิกรอบเก่า (ประหยัดเวลา)
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest   # เครื่อง Linux ที่มี Android SDK ติดตั้งไว้แล้ว
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # ตั้งค่า Gradle และเก็บ cache ของ dependency ไว้ รอบหน้าจะเร็วขึ้น
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      # AGP จะดาวน์โหลด SDK Platform ที่ขาด (เช่น android-37.1) ให้เอง
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      # เก็บรายงาน test ไว้ดาวน์โหลดดูได้ (แม้ test จะไม่ผ่าน)
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-report
+          path: app/build/reports/tests/testDebugUnitTest/
