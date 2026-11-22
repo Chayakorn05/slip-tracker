@@ -27,6 +27,38 @@ class TxnTimeResolverTest {
         assertEquals(TxnTimeResolver.SlipDate(day = 20, month = null, year = 2026, hour = 19, minute = 43), date)
     }
 
+    /** บรรทัดวันที่จริงจากสลิป K PLUS: "1 ม.ค. 69 02:15 น." OCR อ่านวันกับเดือนติดกัน (ไม่มีช่องว่าง) */
+    private val kplusDateLine = line("1A.A. 69 02:15 H.")
+
+    @Test
+    fun `K PLUS OCR date - no space between day and month`() {
+        // เดิม regex บังคับให้มีช่องว่างหลังวัน จึงหาไม่เจอ (พบตอนทดสอบบนมือถือจริง)
+        val date = TxnTimeResolver.findSlipDate(listOf(line("K+"), kplusDateLine))
+        assertEquals(TxnTimeResolver.SlipDate(day = 1, month = null, year = 2026, hour = 2, minute = 15), date)
+    }
+
+    @Test
+    fun `real K PLUS slip - date comes from slip text, month guessed from file time`() {
+        // เวลาไฟล์จริงของสลิปใบนี้ใกล้เวลาโอน (K PLUS เซฟสลิปทันที) แต่ต้องได้ที่มาเป็น "วันเวลาบนสลิป"
+        val fileTime = ImageTime(dt(2026, 1, 1, 2, 15), fromExif = false)
+        val result = TxnTimeResolver.resolve(listOf(kplusDateLine), fileTime, now)
+        assertEquals(ResolvedTime(dt(2026, 1, 1, 2, 15), TimeSource.SLIP_TEXT_MONTH_GUESSED), result)
+    }
+
+    @Test
+    fun `K PLUS slip saved a week later still gets the slip date`() {
+        // ถ้าเซฟสลิปทีหลัง (เช่น อีก 7 วัน) เวลาไฟล์จะผิด แต่วันที่บนสลิปยังถูก
+        val fileTime = ImageTime(dt(2026, 1, 8, 20, 0), fromExif = false)
+        val result = TxnTimeResolver.resolve(listOf(kplusDateLine), fileTime, now)
+        assertEquals(dt(2026, 1, 1, 2, 15), result.dateTime)
+    }
+
+    @Test
+    fun `account and reference numbers are not mistaken for a date`() {
+        val lines = listOf(line("XXX-X-x1234-x"), line("202601O10000001"), line("016001000000BQRO0001"), line("20 25"))
+        assertNull(TxnTimeResolver.findSlipDate(lines))
+    }
+
     @Test
     fun `English month with 2-digit year`() {
         val date = TxnTimeResolver.findSlipDate(listOf(line("21 Nov 26 17:45")))

@@ -125,7 +125,7 @@ keyPassword=<รหัสผ่านที่ตั้ง>
 ## Test
 
 ```powershell
-# unit test 74 ข้อ (รันบนคอม ไม่ต้องใช้ emulator)
+# unit test 80 ข้อ (รันบนคอม ไม่ต้องใช้ emulator)
 .\gradlew.bat :app:testDebugUnitTest
 
 # instrumented test 20 ข้อ (Room, migration, รูปย่อ, เลิกทำการลบ, สำรอง/กู้คืน) (ต้องเปิด emulator/มือถือไว้ และข้อมูลในแอปจะถูกล้าง)
@@ -144,5 +144,5 @@ GitHub Actions รัน unit test และ build release ให้อัตโ
 
 ## สถานะ
 
-**MVP v1 ครบแล้ว** ทดสอบบน Android Emulator และ**มือถือจริง** (Samsung Galaxy A52 5G, Android 14) ด้วยสลิปจริงของกรุงไทยและกสิกรไทย (K PLUS) ยอดและวันที่ถูกทั้งหมด ยังขาด test case อัตโนมัติของสลิป K PLUS
+**MVP v1 ครบแล้ว** ทดสอบบน Android Emulator และ**มือถือจริง** (Samsung Galaxy A52 5G, Android 14) ด้วยสลิปจริงของกรุงไทยและกสิกรไทย (K PLUS) ยอดและวันที่ถูกทั้งหมด มี test case อัตโนมัติจากข้อความ OCR จริงของทั้งสองธนาคาร (ปิดข้อมูลส่วนตัวแล้ว)
 ข้อจำกัดที่รู้แล้วและงานต่อไปอยู่ใน [CONCEPT.md หัวข้อ 12](CONCEPT.md#12-ข้อจำกัดที่รู้แล้ว--งานที่น่าทำต่อ)
