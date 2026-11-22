@@ -2,6 +2,7 @@ package com.chayakorn.sliptracker.ml
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
 import com.chayakorn.sliptracker.domain.ImageTime
@@ -21,6 +22,8 @@ import java.time.format.DateTimeFormatter
  * ลำดับที่ลอง:
  * 1. EXIF DateTimeOriginal = เวลาที่ถ่าย/สร้างรูป (กล้องและแอปบางตัวใส่ไว้)
  * 2. DATE_TAKEN จาก Photo Picker = ถ้าไม่มี EXIF ระบบมักใช้เวลาแก้ไขไฟล์แทน
+ * 3. last_modified ของ DocumentsContract = เวลาแก้ไขไฟล์ ใช้กับ Android 8–10 ที่ไม่มี Photo Picker
+ *    (AndroidX เปิดหน้าเลือกไฟล์ของระบบ DocumentsUI แทน และ Uri แบบนั้นไม่มีคอลัมน์ DATE_TAKEN)
  */
 object ImageTimeReader {
 
@@ -31,6 +34,7 @@ object ImageTimeReader {
     suspend fun read(context: Context, uri: Uri): ImageTime? = withContext(Dispatchers.IO) {
         readExif(context, uri)?.let { return@withContext ImageTime(it, fromExif = true) }
         readDateTaken(context, uri)?.let { return@withContext ImageTime(it, fromExif = false) }
+        readLastModified(context, uri)?.let { return@withContext ImageTime(it, fromExif = false) }
         null
     }
 
@@ -52,15 +56,24 @@ object ImageTimeReader {
      * Uri จาก Photo Picker ยอมให้ถามได้แค่บางคอลัมน์ DATE_TAKEN เป็นหนึ่งในนั้น
      */
     private fun readDateTaken(context: Context, uri: Uri): LocalDateTime? =
+        readMillisColumn(context, uri, MediaStore.MediaColumns.DATE_TAKEN)
+
+    /** เวลาแก้ไขไฟล์จาก Uri ของ DocumentsUI (Android 8–10) */
+    private fun readLastModified(context: Context, uri: Uri): LocalDateTime? =
+        readMillisColumn(context, uri, DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+
+    /**
+     * อ่านคอลัมน์เวลา (epoch millis) 1 คอลัมน์จาก Uri
+     * ถ้า Uri ไม่มีคอลัมน์นั้น บางที่คืน null บางที่โยน exception จึงจับไว้แล้วถือว่าไม่มี
+     */
+    private fun readMillisColumn(context: Context, uri: Uri, column: String): LocalDateTime? =
         try {
-            context.contentResolver.query(
-                uri,
-                arrayOf(MediaStore.MediaColumns.DATE_TAKEN),
-                null, null, null,
-            )?.use { cursor ->
+            context.contentResolver.query(uri, arrayOf(column), null, null, null)?.use { cursor ->
                 // Cursor = ตัวชี้แถวผลลัพธ์ (คล้าย DataReader ใน .NET)
-                if (!cursor.moveToFirst() || cursor.isNull(0)) return@use null
-                val millis = cursor.getLong(0)  // epoch millis (เวลา UTC)
+                val index = cursor.getColumnIndex(column)
+                if (index < 0 || !cursor.moveToFirst() || cursor.isNull(index)) return@use null
+                val millis = cursor.getLong(index)  // epoch millis (เวลา UTC)
+                if (millis <= 0) return@use null     // 0 = ไม่รู้เวลา
                 // แปลงเป็นเวลาท้องถิ่นของเครื่อง เพื่อเทียบกับเวลาบนสลิปได้
                 LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault())
             }

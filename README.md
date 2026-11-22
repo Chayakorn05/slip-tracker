@@ -76,7 +76,7 @@ app/src/main/java/com/chayakorn/sliptracker/
 | Build | Android Gradle Plugin 9.3 (built-in Kotlin), Gradle 9.5, version catalog |
 | Test | JUnit 4 (unit), AndroidX Test (Room บน emulator), GitHub Actions |
 
-minSdk 26 (Android 8.0) / targetSdk 37
+minSdk 26 (Android 8.0, ทดสอบบน emulator แล้ว) / targetSdk 37
 
 ## Build และรัน
 
