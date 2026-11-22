@@ -10,10 +10,12 @@ import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.BatchSummary
+import com.chayakorn.sliptracker.domain.BudgetStatus
 import com.chayakorn.sliptracker.domain.ImageTime
 import com.chayakorn.sliptracker.domain.OcrBlock
 import com.chayakorn.sliptracker.domain.SlipKey
 import com.chayakorn.sliptracker.domain.SlipParser
+import com.chayakorn.sliptracker.domain.TimeRange
 import com.chayakorn.sliptracker.domain.TimeSource
 import com.chayakorn.sliptracker.domain.TxnTimeResolver
 import com.chayakorn.sliptracker.domain.UNCATEGORIZED
@@ -27,14 +29,17 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * ข้อมูลทั้งหมดที่หน้าจอต้องใช้ รวมไว้ในก้อนเดียว (เรียกว่า UI state)
@@ -108,6 +113,7 @@ class SlipViewModel(
 
     private val repository: TransactionRepository =
         (application as SlipTrackerApp).transactionRepository
+    private val settings = (application as SlipTrackerApp).settingsRepository
 
     private val _uiState = MutableStateFlow(SlipUiState())
     val uiState: StateFlow<SlipUiState> = _uiState.asStateFlow()
@@ -119,6 +125,9 @@ class SlipViewModel(
     private var queue: List<Uri> = emptyList()
     private var currentIndex = 0
     private var summary = BatchSummary()
+
+    /** เดือนของสลิปที่บันทึกในชุดนี้ ไว้เช็กงบตอนจบ (C6) */
+    private var savedMonths: Set<YearMonth> = emptySet()
 
     /** ฟอร์มที่กู้คืนมา รอเติมกลับหลังอ่านสลิปใบปัจจุบันเสร็จ (null = ไม่มี) */
     private var pendingDraft: SlipDraft? = null
@@ -142,6 +151,7 @@ class SlipViewModel(
         queue = uris.distinct()
         currentIndex = 0
         summary = BatchSummary()
+        savedMonths = emptySet()
         pendingDraft = null
         saveProgress()
         processCurrent()
@@ -155,7 +165,28 @@ class SlipViewModel(
             processCurrent()
         } else {
             clearSavedState()  // จบคิวแล้ว ไม่ต้องกู้คืนอะไรอีก
-            _uiState.value = SlipUiState(finished = true, message = summary.toMessage())
+            val months = savedMonths
+            viewModelScope.launch {
+                // ต่อข้อความเตือนงบ (ถ้ามี) ไว้บรรทัดถัดจากข้อความสรุป
+                val message = (listOf(summary.toMessage()) + budgetAlerts(months)).joinToString("\n")
+                _uiState.value = SlipUiState(finished = true, message = message)
+            }
+        }
+    }
+
+    /**
+     * เช็กงบของทุกเดือนที่เพิ่งบันทึกสลิปไป (C6) คืนข้อความเตือนของเดือนที่ใช้ถึง 80% หรือเกินงบ
+     * เช็กตอนจบทั้งชุด ไม่ใช่ทีละใบ จะได้ไม่เตือนซ้ำหลายรอบระหว่างบันทึกหลายใบ
+     * ถ้าอ่านงบหรือยอดไม่ได้ ไม่ต้องเตือน (การบันทึกสำเร็จไปแล้ว ไม่ควรล้มเพราะเรื่องนี้)
+     */
+    private suspend fun budgetAlerts(months: Set<YearMonth>): List<String> {
+        if (months.isEmpty()) return emptyList()
+        val budget = attempt { settings.monthlyBudgetSatang.first() }.getOrNull() ?: return emptyList()
+        return months.sorted().mapNotNull { month ->
+            attempt {
+                val spent = repository.total(TimeRange.ofMonth(month, ZoneId.systemDefault()))
+                BudgetStatus.of(spent, budget)?.alertMessage(month.format(MONTH_LABEL))
+            }.getOrNull()
         }
     }
 
@@ -169,6 +200,7 @@ class SlipViewModel(
         savedState[KEY_SUM_TOTAL] = summary.savedTotalSatang
         savedState[KEY_SUM_SKIPPED] = summary.skipped
         savedState[KEY_SUM_DUPLICATES] = summary.duplicates
+        savedState[KEY_SUM_MONTHS] = ArrayList(savedMonths.map { it.toString() })  // เช่น "2026-11"
     }
 
     /** สำเนาค่าในฟอร์มของใบปัจจุบัน (ข้ามตอนยังไม่มีรูป หรือกำลังอ่านสลิป เพราะฟอร์มยังว่าง) */
@@ -197,6 +229,7 @@ class SlipViewModel(
             skipped = savedState[KEY_SUM_SKIPPED] ?: 0,
             duplicates = savedState[KEY_SUM_DUPLICATES] ?: 0,
         )
+        savedMonths = savedState.get<ArrayList<String>>(KEY_SUM_MONTHS).orEmpty().map(YearMonth::parse).toSet()
         // ฟอร์มที่เก็บไว้ต้องเป็นของใบเดียวกันเท่านั้น
         if (savedState.get<Int>(KEY_DRAFT_INDEX) == index) {
             pendingDraft = SlipDraft(
@@ -338,7 +371,10 @@ class SlipViewModel(
             summary = try {
                 // ส่งรูปสลิปไปด้วย Repository จะทำรูปย่อเก็บไว้ในแอป (A4)
                 when (repository.add(entity, sourceImage = state.imageUri)) {
-                    is TransactionRepository.AddResult.Added -> summary.withSaved(amount)
+                    is TransactionRepository.AddResult.Added -> {
+                        savedMonths = savedMonths + YearMonth.from(dateTime)
+                        summary.withSaved(amount)
+                    }
                     TransactionRepository.AddResult.Duplicate -> summary.withDuplicate()
                 }
             } catch (e: CancellationException) {
@@ -371,6 +407,7 @@ class SlipViewModel(
         const val KEY_SUM_TOTAL = "sum_total"
         const val KEY_SUM_SKIPPED = "sum_skipped"
         const val KEY_SUM_DUPLICATES = "sum_duplicates"
+        const val KEY_SUM_MONTHS = "sum_months"
         const val KEY_DRAFT_INDEX = "draft_index"
         const val KEY_DRAFT_SLIP_KEY = "draft_slip_key"
         const val KEY_DRAFT_AMOUNT = "draft_amount"
@@ -382,6 +419,9 @@ class SlipViewModel(
 }
 
 val DISPLAY_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
+
+/** ชื่อเดือนในข้อความเตือนงบ เช่น "พฤศจิกายน 2026" */
+private val MONTH_LABEL: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.forLanguageTag("th"))
 
 /** epoch millis → LocalDateTime ตามเวลาท้องถิ่นของเครื่อง (ใช้แสดงรายการที่บันทึกแล้ว) */
 fun Long.toLocalDateTime(): LocalDateTime =

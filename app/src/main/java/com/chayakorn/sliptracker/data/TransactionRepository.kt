@@ -117,4 +117,9 @@ class TransactionRepository(
 
     fun observeCategoryTotals(range: TimeRange): Flow<List<CategoryTotal>> =
         dao.observeCategoryTotals(range.start, range.endExclusive)
+
+    /** ยอดรวมในช่วงเวลา (งบประมาณ C6) */
+    fun observeTotal(range: TimeRange): Flow<Long> = dao.observeTotalBetween(range.start, range.endExclusive)
+
+    suspend fun total(range: TimeRange): Long = dao.totalBetween(range.start, range.endExclusive)
 }

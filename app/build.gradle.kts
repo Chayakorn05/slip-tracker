@@ -128,6 +128,9 @@ dependencies {
     implementation(libs.androidx.room.ktx)       // ให้ DAO ใช้ suspend fun และ Flow ได้
     ksp(libs.androidx.room.compiler)             // สร้างโค้ด SQL จาก @Dao ตอน compile
 
+    // DataStore: เก็บค่าตั้งค่าของผู้ใช้ (งบรายเดือน C6) แทน SharedPreferences
+    implementation(libs.androidx.datastore.preferences)
+
     // ใช้เฉพาะตอน debug: ทำให้ @Preview แสดงใน Android Studio ได้
     debugImplementation(libs.androidx.compose.ui.tooling)
 
