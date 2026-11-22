@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
@@ -185,8 +186,11 @@ private fun measureAxisWidth(
  * ส่วนที่ไม่เต็มเป็นสีเดียวกันแต่จางกว่า (track) เพื่อให้อ่านได้ว่า "เต็ม = ทั้งเดือน"
  */
 @Composable
-fun ShareBar(fraction: Float, modifier: Modifier = Modifier) {
-    val color = MaterialTheme.colorScheme.primary
+fun ShareBar(
+    fraction: Float,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,  // แถบงบที่เกินแล้วใช้สี error (C6)
+) {
     Box(
         modifier = modifier
             .fillMaxWidth()

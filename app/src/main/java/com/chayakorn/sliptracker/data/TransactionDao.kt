@@ -98,6 +98,16 @@ interface TransactionDao {
     )
     fun observeCategoryTotals(start: Long, end: Long): Flow<List<CategoryTotal>>
 
+    /**
+     * ยอดรวมทั้งหมดในช่วงเวลา (งบประมาณ C6)
+     * COALESCE(x, 0) = ถ้า x เป็น NULL ให้ใช้ 0 แทน (SUM ของ 0 แถวได้ NULL ไม่ใช่ 0)
+     */
+    @Query("SELECT COALESCE(SUM(amountSatang), 0) FROM transactions WHERE txnTime >= :start AND txnTime < :end")
+    fun observeTotalBetween(start: Long, end: Long): Flow<Long>
+
+    @Query("SELECT COALESCE(SUM(amountSatang), 0) FROM transactions WHERE txnTime >= :start AND txnTime < :end")
+    suspend fun totalBetween(start: Long, end: Long): Long
+
     /** ชื่อไฟล์รูปย่อที่ยังมีรายการใช้อยู่ (ใช้เก็บกวาดไฟล์ขยะ B4) */
     @Query("SELECT thumbnailFile FROM transactions WHERE thumbnailFile IS NOT NULL")
     suspend fun thumbnailNames(): List<String>

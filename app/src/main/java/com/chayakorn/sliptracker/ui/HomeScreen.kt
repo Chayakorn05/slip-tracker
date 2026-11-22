@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.domain.AmountInput
+import com.chayakorn.sliptracker.domain.BudgetStatus
 import com.chayakorn.sliptracker.ui.theme.SlipTrackerTheme
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -54,8 +55,10 @@ fun HomeScreen(
     viewModel: HomeViewModel = viewModel(),
 ) {
     val today by viewModel.todayState.collectAsStateWithLifecycle()
+    val budget by viewModel.monthBudget.collectAsStateWithLifecycle()
     HomeContent(
         today = today,
+        budget = budget,
         message = message,
         onAddSlipClick = onAddSlipClick,
         onMonthClick = onMonthClick,
@@ -69,10 +72,12 @@ fun HomeScreen(
  * หน้าแรก (ส่วนวาดล้วน): ยอดรวมวันนี้ + ปุ่ม + รายการวันนี้
  *
  * @param today null = กำลังโหลด
+ * @param budget งบของเดือนนี้ null = ยังไม่ได้ตั้งงบ (ไม่แสดงการ์ดงบ)
  */
 @Composable
 fun HomeContent(
     today: TodayUiState?,
+    budget: BudgetStatus?,
     message: String?,
     onAddSlipClick: () -> Unit,
     onMonthClick: () -> Unit,
@@ -93,6 +98,12 @@ fun HomeContent(
         )
 
         TodayTotalCard(today)
+
+        if (budget != null) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                BudgetProgress(budget, title = "งบเดือนนี้", modifier = Modifier.padding(16.dp))
+            }
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = onAddSlipClick, modifier = Modifier.weight(1f)) { Text("เพิ่มสลิป") }
@@ -191,6 +202,7 @@ private fun HomeContentPreview() {
                     TransactionEntity(id = 1, slipKey = "a", txnTime = millis(13, 20), amountSatang = 4500L, category = "อาหาร", note = "ข้าวมันไก่"),
                 ),
             ),
+            budget = BudgetStatus(spentSatang = 852_000, budgetSatang = 1_000_000),
             message = null,
             onAddSlipClick = {},
             onMonthClick = {},

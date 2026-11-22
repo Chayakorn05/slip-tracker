@@ -7,6 +7,7 @@ import com.chayakorn.sliptracker.SlipTrackerApp
 import com.chayakorn.sliptracker.data.CategoryTotal
 import com.chayakorn.sliptracker.data.DailyTotal
 import com.chayakorn.sliptracker.data.TransactionEntity
+import com.chayakorn.sliptracker.domain.BudgetStatus
 import com.chayakorn.sliptracker.domain.ChartMath
 import com.chayakorn.sliptracker.domain.TimeRange
 import java.time.LocalDate
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.YearMonth
 import java.time.ZoneId
 
@@ -26,9 +28,13 @@ data class MonthUiState(
     val dailyTotals: List<DailyTotal>,        // จาก SQL GROUP BY วัน
     val categoryTotals: List<CategoryTotal>,  // จาก SQL GROUP BY หมวด
     val items: List<TransactionEntity>,       // ทุกรายการของเดือน (ไว้แสดงใต้หัวข้อแต่ละวัน)
+    val budgetSatang: Long? = null,           // งบต่อเดือน (C6) null = ยังไม่ได้ตั้ง
 ) {
     val totalSatang: Long get() = categoryTotals.sumOf { it.totalSatang }
     val count: Int get() = categoryTotals.sumOf { it.count }
+
+    /** สถานะงบของเดือนนี้ null = ยังไม่ได้ตั้งงบ */
+    val budget: BudgetStatus? get() = BudgetStatus.of(totalSatang, budgetSatang)
 
     /**
      * จัดกลุ่มรายการตามวัน key = "2026-11-21" (ตรงกับ DailyTotal.day ที่ SQL สร้าง)
@@ -49,6 +55,7 @@ data class MonthUiState(
 class MonthViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = (application as SlipTrackerApp).transactionRepository
+    private val settings = (application as SlipTrackerApp).settingsRepository
 
     /** เดือนที่กำลังดู เริ่มที่เดือนปัจจุบัน (อยู่ใน ViewModel จึงไม่หายตอนหมุนจอ) */
     private val selectedMonth = MutableStateFlow(YearMonth.now())
@@ -66,8 +73,9 @@ class MonthViewModel(application: Application) : AndroidViewModel(application) {
                 repository.observeDailyTotals(range),
                 repository.observeCategoryTotals(range),
                 repository.observeRange(range),
-            ) { daily, categories, items ->
-                MonthUiState(month, daily, categories, items)
+                settings.monthlyBudgetSatang,
+            ) { daily, categories, items, budget ->
+                MonthUiState(month, daily, categories, items, budget)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -75,4 +83,9 @@ class MonthViewModel(application: Application) : AndroidViewModel(application) {
     fun previousMonth() = selectedMonth.update { it.minusMonths(1) }
 
     fun nextMonth() = selectedMonth.update { it.plusMonths(1) }
+
+    /** ตั้งงบรายเดือน (null = ลบงบ) หน้าจอจะอัปเดตเองเพราะฟัง Flow ของ DataStore อยู่ */
+    fun setBudget(satang: Long?) {
+        viewModelScope.launch { settings.setMonthlyBudget(satang) }
+    }
 }

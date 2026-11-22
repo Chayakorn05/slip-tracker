@@ -3,6 +3,7 @@ package com.chayakorn.sliptracker
 import android.app.Application
 import com.chayakorn.sliptracker.data.AppDatabase
 import com.chayakorn.sliptracker.data.BackupManager
+import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.data.ThumbnailStore
 import com.chayakorn.sliptracker.data.TransactionRepository
 
@@ -26,6 +27,9 @@ class SlipTrackerApp : Application() {
     val transactionRepository: TransactionRepository by lazy {
         TransactionRepository(database.transactionDao(), thumbnailStore)
     }
+
+    /** ค่าตั้งค่าของผู้ใช้ เช่น งบรายเดือน (C6) */
+    val settingsRepository: SettingsRepository by lazy { SettingsRepository(this) }
 
     /** ส่งออก / สำรอง / กู้คืนเป็นไฟล์ (C1) */
     val backupManager: BackupManager by lazy {

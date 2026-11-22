@@ -5,18 +5,21 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.sliptracker.SlipTrackerApp
 import com.chayakorn.sliptracker.data.TransactionEntity
+import com.chayakorn.sliptracker.domain.BudgetStatus
 import com.chayakorn.sliptracker.domain.TimeRange
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 
 /** ข้อมูลของหน้าแรก: รายการของวันนี้ */
@@ -35,6 +38,7 @@ data class TodayUiState(
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = (application as SlipTrackerApp).transactionRepository
+    private val settings = (application as SlipTrackerApp).settingsRepository
 
     /**
      * "วันนี้" ในรูป Flow: เช็กวันที่ทุก 30 วินาที แต่ส่งค่าออกไปเฉพาะตอนวันที่เปลี่ยน
@@ -65,6 +69,22 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         .flatMapLatest { date ->
             repository.observeRange(TimeRange.ofDay(date, ZoneId.systemDefault()))
                 .map { items -> TodayUiState(date, items) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /**
+     * งบของเดือนนี้ (C6) null = ยังไม่ได้ตั้งงบ (หน้าแรกจะไม่แสดงการ์ดงบ)
+     * combine = ยอดของเดือนเปลี่ยน (บันทึก/แก้/ลบรายการ) หรืองบเปลี่ยน → คำนวณสถานะใหม่
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val monthBudget: StateFlow<BudgetStatus?> = today
+        .map { YearMonth.from(it) }
+        .distinctUntilChanged()
+        .flatMapLatest { month ->
+            combine(
+                repository.observeTotal(TimeRange.ofMonth(month, ZoneId.systemDefault())),
+                settings.monthlyBudgetSatang,
+            ) { spent, budget -> BudgetStatus.of(spent, budget) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }

@@ -16,6 +16,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,6 +53,7 @@ fun MonthScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // วันที่เลือกในกราฟ (C2): เปลี่ยนเดือนแล้วล้างการเลือก (key = เดือน) และรอดตอนหมุนจอ (rememberSaveable)
     var selectedDay by rememberSaveable(state?.month) { mutableStateOf<Int?>(null) }
+    var showBudgetDialog by rememberSaveable { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         ScreenHeader(title = "สรุปเดือน", onBack = onBack, modifier = Modifier.padding(top = 8.dp))
@@ -86,6 +88,7 @@ fun MonthScreen(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             item { MonthTotalCard(totalSatang = current.totalSatang, count = current.count) }
+            item { BudgetSection(current, onEditClick = { showBudgetDialog = true }) }
 
             if (current.count == 0) {
                 item {
@@ -123,6 +126,37 @@ fun MonthScreen(
                     HorizontalDivider()
                 }
             }
+        }
+
+        if (showBudgetDialog) {
+            BudgetDialog(
+                currentSatang = current.budgetSatang,
+                onSave = { satang ->
+                    viewModel.setBudget(satang)
+                    showBudgetDialog = false
+                },
+                onDismiss = { showBudgetDialog = false },
+            )
+        }
+    }
+}
+
+/** งบของเดือนที่ดูอยู่ (C6): ถ้ายังไม่ได้ตั้งงบ มีแค่ปุ่มตั้งงบ */
+@Composable
+private fun BudgetSection(state: MonthUiState, onEditClick: () -> Unit) {
+    val budget = state.budget
+    if (budget == null) {
+        OutlinedButton(onClick = onEditClick, modifier = Modifier.fillMaxWidth()) { Text("ตั้งงบรายเดือน") }
+        return
+    }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 8.dp, bottom = 4.dp)) {
+            BudgetProgress(
+                budget,
+                title = "งบเดือนละ ${AmountInput.formatForDisplay(budget.budgetSatang)} บาท",
+                modifier = Modifier.padding(end = 8.dp),
+            )
+            TextButton(onClick = onEditClick, modifier = Modifier.align(Alignment.End)) { Text("แก้งบ") }
         }
     }
 }

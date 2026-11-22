@@ -145,4 +145,19 @@ class TransactionDaoTest {
             totals,
         )
     }
+
+    /** ยอดรวมของช่วงเวลา (งบ C6): ช่วงว่างต้องได้ 0 ไม่ใช่ NULL และนับแบบ [start, end) */
+    @Test
+    fun totalBetweenSumsRangeAndIsZeroWhenEmpty() = runBlocking<Unit> {
+        assertEquals(0L, dao.totalBetween(0, 10_000))
+        assertEquals(0L, dao.observeTotalBetween(0, 10_000).first())
+
+        dao.insert(tx("qr:before", 100L, 999))
+        dao.insert(tx("qr:start", 5000L, 1_000))   // ตรงจุดเริ่ม: นับ
+        dao.insert(tx("qr:mid", 2550L, 1_500))
+        dao.insert(tx("qr:end", 700L, 2_000))      // ตรงจุดจบ: ไม่นับ
+
+        assertEquals(7550L, dao.totalBetween(1_000, 2_000))
+        assertEquals(7550L, dao.observeTotalBetween(1_000, 2_000).first())
+    }
 }
