@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
@@ -38,12 +39,32 @@ class SettingsRepository(context: Context) {
         .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
         .map { prefs -> prefs[KEY_MONTHLY_BUDGET]?.takeIf { it > 0 } }
 
+    /** อ่านงบปัจจุบัน 1 ครั้ง (null = ยังไม่ได้ตั้ง) */
+    suspend fun getMonthlyBudget(): Long? = monthlyBudgetSatang.first()
+
     /** ตั้งงบ (null หรือ ≤ 0 = ลบงบ) */
     suspend fun setMonthlyBudget(satang: Long?) {
         dataStore.edit { prefs ->
             if (satang == null || satang <= 0) prefs.remove(KEY_MONTHLY_BUDGET)
             else prefs[KEY_MONTHLY_BUDGET] = satang
         }
+    }
+
+    /**
+     * ตั้งงบเฉพาะเมื่อในเครื่องยังไม่ได้ตั้งไว้ (C6.1: ใช้ตอนกู้คืนแบบ "รวม" ไม่ทับงบเดิม)
+     * ตรวจและเขียนภายใน dataStore.edit ก้อนเดียวเพื่อกันค่าชนกัน คืน true ถ้าตั้งให้ใหม่จริง
+     */
+    suspend fun setMonthlyBudgetIfUnset(satang: Long): Boolean {
+        if (satang <= 0) return false
+        var applied = false
+        dataStore.edit { prefs ->
+            val current = prefs[KEY_MONTHLY_BUDGET]?.takeIf { it > 0 }
+            if (current == null) {
+                prefs[KEY_MONTHLY_BUDGET] = satang
+                applied = true
+            }
+        }
+        return applied
     }
 
     private companion object {

@@ -125,10 +125,10 @@ keyPassword=<รหัสผ่านที่ตั้ง>
 ## Test
 
 ```powershell
-# unit test 90 ข้อ (รันบนคอม ไม่ต้องใช้ emulator)
+# unit test 102 ข้อ (รันบนคอม ไม่ต้องใช้ emulator)
 .\gradlew.bat :app:testDebugUnitTest
 
-# instrumented test 22 ข้อ (Room, migration, รูปย่อ, เลิกทำการลบ, สำรอง/กู้คืน) (ต้องเปิด emulator/มือถือไว้ และข้อมูลในแอปจะถูกล้าง)
+# instrumented test 25 ข้อ (Room, migration, รูปย่อ, เลิกทำการลบ, สำรอง/กู้คืนรวมงบ) (ต้องเปิด emulator/มือถือไว้ และข้อมูลในแอปจะถูกล้าง)
 .\gradlew.bat :app:connectedDebugAndroidTest
 ```
 

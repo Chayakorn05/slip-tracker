@@ -15,6 +15,7 @@ import com.chayakorn.sliptracker.domain.ImageTime
 import com.chayakorn.sliptracker.domain.OcrBlock
 import com.chayakorn.sliptracker.domain.SlipKey
 import com.chayakorn.sliptracker.domain.SlipParser
+import com.chayakorn.sliptracker.domain.ThaiDateFormat
 import com.chayakorn.sliptracker.domain.TimeRange
 import com.chayakorn.sliptracker.domain.TimeSource
 import com.chayakorn.sliptracker.domain.TxnTimeResolver
@@ -39,8 +40,6 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * ข้อมูลทั้งหมดที่หน้าจอต้องใช้ รวมไว้ในก้อนเดียว (เรียกว่า UI state)
@@ -186,7 +185,7 @@ class SlipViewModel(
         return months.sorted().mapNotNull { month ->
             attempt {
                 val spent = repository.total(TimeRange.ofMonth(month, ZoneId.systemDefault()))
-                BudgetStatus.of(spent, budget)?.alertMessage(month.format(MONTH_LABEL))
+                BudgetStatus.of(spent, budget)?.alertMessage(ThaiDateFormat.monthYear(month))
             }.getOrNull()
         }
     }
@@ -419,11 +418,6 @@ class SlipViewModel(
         const val KEY_DRAFT_NOTE = "draft_note"
     }
 }
-
-val DISPLAY_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
-
-/** ชื่อเดือนในข้อความเตือนงบ เช่น "พฤศจิกายน 2026" */
-private val MONTH_LABEL: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.forLanguageTag("th"))
 
 /** epoch millis → LocalDateTime ตามเวลาท้องถิ่นของเครื่อง (ใช้แสดงรายการที่บันทึกแล้ว) */
 fun Long.toLocalDateTime(): LocalDateTime =

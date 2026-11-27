@@ -30,12 +30,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.DEFAULT_CATEGORIES
+import com.chayakorn.sliptracker.domain.ThaiDateFormat
 import com.chayakorn.sliptracker.domain.TimeSource
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 
 /**
  * ช่องกรอกของรายการ 1 รายการ: ยอดเงิน, วันเวลา, หมวด, หมายเหตุ
@@ -96,10 +96,10 @@ fun TransactionFormFields(
         Text("วันเวลาโอน", style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { showDatePicker = true }) {
-                Text(dateTime.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")))
+                Text(ThaiDateFormat.date(dateTime.toLocalDate()))
             }
             OutlinedButton(onClick = { showTimePicker = true }) {
-                Text(dateTime.format(DateTimeFormatter.ofPattern("HH:mm")))
+                Text(ThaiDateFormat.time(dateTime.toLocalTime()))
             }
         }
         timeSource?.let { source ->

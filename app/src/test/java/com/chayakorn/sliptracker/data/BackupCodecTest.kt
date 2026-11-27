@@ -1,6 +1,8 @@
 package com.chayakorn.sliptracker.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -62,5 +64,50 @@ class BackupCodecTest {
     @Test
     fun `empty list gives header only`() {
         assertEquals(emptyList<TransactionEntity>(), BackupCodec.decodeBackup(BackupCodec.encodeBackup(emptyList())))
+    }
+
+    @Test
+    fun `manifest round trip preserves monthly budget`() {
+        val text = BackupCodec.encodeManifest(count = 3, monthlyBudgetSatang = 700_000L)
+        assertTrue(text.contains("monthlyBudgetSatang=700000"))
+
+        val manifest = BackupCodec.decodeManifest(text)
+        assertEquals(BackupCodec.FORMAT_VERSION, manifest.format)
+        assertEquals(3, manifest.count)
+        assertEquals(700_000L, manifest.monthlyBudgetSatang)
+    }
+
+    @Test
+    fun `manifest omits budget line when unset and decodes old manifest without budget`() {
+        val encoded = BackupCodec.encodeManifest(count = 2, monthlyBudgetSatang = null)
+        assertFalse(encoded.contains("monthlyBudgetSatang"))
+
+        // จำลองไฟล์สำรองรุ่นเก่าก่อน C6.1 ที่ยังไม่มีบรรทัด monthlyBudgetSatang
+        val legacyManifest = "app=Slip Tracker\nformat=1\ncount=2\n"
+        val decoded = BackupCodec.decodeManifest(legacyManifest)
+        assertEquals(1, decoded.format)
+        assertEquals(2, decoded.count)
+        assertNull(decoded.monthlyBudgetSatang)
+    }
+
+    @Test
+    fun `manifest ignores non-positive or malformed budget and unknown keys`() {
+        val text = "app=Slip Tracker\r\nformat=1\r\ncount=1\r\nmonthlyBudgetSatang=0\r\nfutureKey=hello\r\n"
+        val decoded = BackupCodec.decodeManifest(text)
+        assertNull(decoded.monthlyBudgetSatang)
+
+        val badBudget = "app=Slip Tracker\nformat=1\nmonthlyBudgetSatang=not-a-number\n"
+        assertNull(BackupCodec.decodeManifest(badBudget).monthlyBudgetSatang)
+    }
+
+    @Test
+    fun `manifest rejects missing or unsupported format`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupCodec.decodeManifest("app=Other App\n")
+        }
+        val ex = assertThrows(IllegalArgumentException::class.java) {
+            BackupCodec.decodeManifest("app=Slip Tracker\nformat=99\n")
+        }
+        assertTrue(ex.message!!.contains("99"))
     }
 }

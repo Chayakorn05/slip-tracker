@@ -31,8 +31,8 @@ class SlipTrackerApp : Application() {
     /** ค่าตั้งค่าของผู้ใช้ เช่น งบรายเดือน (C6) */
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(this) }
 
-    /** ส่งออก / สำรอง / กู้คืนเป็นไฟล์ (C1) */
+    /** ส่งออก / สำรอง / กู้คืนเป็นไฟล์ (C1, C6.1) */
     val backupManager: BackupManager by lazy {
-        BackupManager(this, transactionRepository, thumbnailStore)
+        BackupManager(this, transactionRepository, thumbnailStore, settingsRepository)
     }
 }

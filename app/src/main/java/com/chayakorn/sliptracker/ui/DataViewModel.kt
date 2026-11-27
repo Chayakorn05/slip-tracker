@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.sliptracker.SlipTrackerApp
+import com.chayakorn.sliptracker.data.BackupManager
+import com.chayakorn.sliptracker.domain.AmountInput
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,15 +39,11 @@ class DataViewModel(application: Application) : AndroidViewModel(application) {
 
     fun backup(target: Uri) = run("กำลังสำรองข้อมูล...") {
         val count = backup.backup(target)
-        "สำรอง $count รายการแล้ว (รวมรูปสลิป)\nเก็บไฟล์นี้ไว้ที่อื่นด้วย เช่น คอมพิวเตอร์ หรือ cloud ที่คุณเลือกเอง"
+        "สำรอง $count รายการแล้ว (รวมรูปสลิปและงบรายเดือน)\nเก็บไฟล์นี้ไว้ที่อื่นด้วย เช่น คอมพิวเตอร์ หรือ cloud ที่คุณเลือกเอง"
     }
 
     fun restore(source: Uri) = run("กำลังกู้คืน...") {
-        val result = backup.restore(source)
-        buildString {
-            append("กู้คืน ${result.added} รายการ")
-            if (result.skipped > 0) append(" · ข้าม ${result.skipped} (มีอยู่แล้ว)")
-        }
+        formatRestoreMessage(backup.restore(source))
     }
 
     /** รันงานไฟล์ แล้วแสดงผลเป็นข้อความ (สำเร็จ/ล้มเหลว) */
@@ -61,5 +59,21 @@ class DataViewModel(application: Application) : AndroidViewModel(application) {
                 DataUiState(message = "ไม่สำเร็จ: ${e.message ?: e.javaClass.simpleName}", isError = true)
             }
         }
+    }
+}
+
+/** แปลงผลกู้คืนเป็นข้อความแสดงผู้ใช้ (แยกเป็นฟังก์ชันล้วนเพื่อเขียน unit test บนคอมได้) */
+internal fun formatRestoreMessage(result: BackupManager.RestoreResult): String = buildString {
+    append("กู้คืน ${result.added} รายการ")
+    if (result.skipped > 0) append(" · ข้าม ${result.skipped} (มีอยู่แล้ว)")
+    when (result.budgetStatus) {
+        BackupManager.BudgetRestoreStatus.RESTORED -> {
+            result.restoredBudgetSatang?.let { budget ->
+                append("\nกู้คืนงบรายเดือน ${AmountInput.formatForDisplay(budget)} บาทแล้ว")
+            }
+        }
+        BackupManager.BudgetRestoreStatus.KEPT_EXISTING ->
+            append("\nคงงบรายเดือนเดิมที่มีในเครื่องไว้ (ไม่ได้ทับ)")
+        BackupManager.BudgetRestoreStatus.NONE -> Unit
     }
 }

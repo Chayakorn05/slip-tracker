@@ -34,12 +34,11 @@ import com.chayakorn.sliptracker.data.CategoryTotal
 import com.chayakorn.sliptracker.data.DailyTotal
 import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.ChartMath
+import com.chayakorn.sliptracker.domain.ThaiDateFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-// ชื่อเดือนภาษาไทย เช่น "พฤศจิกายน 2026" (ปียังเป็น ค.ศ. ถ้าอยากได้ พ.ศ. ต้องใช้ปฏิทินพุทธ)
-private val MONTH_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.forLanguageTag("th"))
 private val DAY_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE dd/MM", Locale.forLanguageTag("th"))
 
 /** หน้าสรุปเดือน: ยอดรวม, แยกตามหมวด, แยกรายวัน (กดรายการเพื่อแก้ไขได้) */
@@ -73,7 +72,7 @@ fun MonthScreen(
         ) {
             TextButton(onClick = viewModel::previousMonth) { Text("‹ ก่อนหน้า") }
             Text(
-                current.month.format(MONTH_FORMAT),
+                ThaiDateFormat.monthYear(current.month),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,

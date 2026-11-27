@@ -31,13 +31,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.BudgetStatus
+import com.chayakorn.sliptracker.domain.ThaiDateFormat
 import com.chayakorn.sliptracker.ui.theme.SlipTrackerTheme
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-
-private val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
 /**
  * หน้าแรก (ส่วนที่เชื่อมกับ ViewModel)
@@ -145,7 +143,7 @@ private fun TodayTotalCard(today: TodayUiState?) {
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = "ใช้ไปวันนี้" + (today?.let { " (${it.date.format(DATE_FORMAT)})" } ?: ""),
+                text = "ใช้ไปวันนี้" + (today?.let { " (${ThaiDateFormat.date(it.date)})" } ?: ""),
                 style = MaterialTheme.typography.titleSmall,
             )
             Text(

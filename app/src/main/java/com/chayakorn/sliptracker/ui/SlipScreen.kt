@@ -52,6 +52,7 @@ import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.DEFAULT_CATEGORIES
 import com.chayakorn.sliptracker.domain.OcrBlock
+import com.chayakorn.sliptracker.domain.ThaiDateFormat
 import com.chayakorn.sliptracker.domain.TimeSource
 import com.chayakorn.sliptracker.ui.theme.SlipTrackerTheme
 import java.time.Instant
@@ -206,7 +207,7 @@ private fun AlreadySavedSection(existing: TransactionEntity, buttonLabel: String
                 color = MaterialTheme.colorScheme.error,
             )
             Text("ยอดเงิน: ${AmountInput.formatForDisplay(existing.amountSatang)} บาท")
-            Text("เวลาโอน: ${existing.txnTime.toLocalDateTime().format(DISPLAY_DATE_TIME)}")
+            Text("เวลาโอน: ${ThaiDateFormat.dateTime(existing.txnTime.toLocalDateTime())}")
             Text("หมวด: ${existing.category}")
         }
     }
