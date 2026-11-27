@@ -130,7 +130,7 @@ fun EditScreen(
         }
     }
 
-    // ถามยืนยันก่อนลบ เพราะลบแล้วกู้คืนไม่ได้
+    // ถามยืนยันก่อนลบ (หลังลบยังกด "เลิกทำ" บน Snackbar ได้ราว 10 วินาที B4)
     if (confirmDelete) {
         val amount = state.original?.amountSatang
         AlertDialog(
@@ -138,7 +138,8 @@ fun EditScreen(
             title = { Text("ลบรายการนี้?") },
             text = {
                 Text(
-                    "รายการ ${amount?.let(AmountInput::formatForDisplay) ?: "-"} บาท จะถูกลบถาวร กู้คืนไม่ได้\n" +
+                    "รายการ ${amount?.let(AmountInput::formatForDisplay) ?: "-"} บาท จะถูกลบ " +
+                        "(กด \"เลิกทำ\" ได้ภายในไม่กี่วินาทีหลังลบ)\n" +
                         "(ถ้าเลือกสลิปใบนี้ใหม่ จะบันทึกได้อีกครั้ง)",
                 )
             },
