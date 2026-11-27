@@ -89,8 +89,23 @@ class SettingsRepository(context: Context) {
         }
     }
 
+    /** เวลาที่สแกนอัลบั้มสลิปล่าสุด (C5) หน่วย epoch millis, null = ยังไม่เคยสแกน */
+    val lastAlbumScanMillis: Flow<Long?> = dataStore.data
+        .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+        .map { prefs -> prefs[KEY_LAST_ALBUM_SCAN]?.takeIf { it > 0 } }
+
+    suspend fun getLastAlbumScanMillis(): Long? = lastAlbumScanMillis.first()
+
+    suspend fun setLastAlbumScanMillis(millis: Long?) {
+        dataStore.edit { prefs ->
+            if (millis == null || millis <= 0) prefs.remove(KEY_LAST_ALBUM_SCAN)
+            else prefs[KEY_LAST_ALBUM_SCAN] = millis
+        }
+    }
+
     private companion object {
         val KEY_MONTHLY_BUDGET = longPreferencesKey("monthly_budget_satang")
         val KEY_OWN_ACCOUNT_NAMES = stringPreferencesKey("own_account_names")
+        val KEY_LAST_ALBUM_SCAN = longPreferencesKey("last_album_scan_millis")
     }
 }

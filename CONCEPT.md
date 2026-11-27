@@ -189,8 +189,8 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 ```
 
 ### Test
-- **Unit test (รันบนคอม):** 124 ข้อ ใน `app/src/test` → `.\gradlew.bat :app:testDebugUnitTest` (GitHub Actions รันให้ทุก PR)
-- **Instrumented test (รันบน emulator):** 39 ข้อ (DAO 10 + Migration 3 + รูปย่อ/ลบ/เลิกทำ 6 + สำรอง/กู้คืน 7 + Tesseract 1 + Compose UI 12) ใน `app/src/androidTest` → `$env:ANDROID_SERIAL = 'emulator-5554'; .\gradlew.bat :app:connectedDebugAndroidTest`
+- **Unit test (รันบนคอม):** 132 ข้อ ใน `app/src/test` → `.\gradlew.bat :app:testDebugUnitTest` (GitHub Actions รันให้ทุก PR)
+- **Instrumented test (รันบน emulator):** 41 ข้อ (DAO 10 + Migration 3 + รูปย่อ/ลบ/เลิกทำ 6 + สำรอง/กู้คืน 7 + Tesseract 1 + Compose UI 14) ใน `app/src/androidTest` → `$env:ANDROID_SERIAL = 'emulator-5554'; .\gradlew.bat :app:connectedDebugAndroidTest`
   (อย่ารันตอนมือถือจริงต่ออยู่โดยไม่ระบุ `ANDROID_SERIAL` เพราะ Gradle จะถอนแอปแล้วติดตั้งใหม่ ข้อมูลในแอปจะหาย; หรือรันเฉพาะ UI test ด้วย `adb -s emulator-5554 shell am instrument -w -e package com.chayakorn.sliptracker.ui com.chayakorn.sliptracker.test/androidx.test.runner.AndroidJUnitRunner`)
 
 ---
@@ -245,8 +245,7 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 ## 11. คำถามที่ยังเปิดอยู่
 
 - ~~จะเก็บ repo เดิมหรือแยก repo ใหม่~~ → ใช้ repo เดิม วางโปรเจกต์ Android ที่ root
-- ผู้ใช้ใช้แอปธนาคารอะไรบ้าง → รู้แล้ว 2 ธนาคาร: กรุงไทย และ **กสิกรไทย (K PLUS) ซึ่งเป็นแอปหลัก**
-- ไฟล์สลิปที่ได้มาผ่านช่องทางไหน (เซฟจากแอปธนาคารโดยตรง หรือส่งต่อผ่านแอปอื่น) และแอปธนาคารเซฟลงคลังรูปอัตโนมัติหรือไม่
+- ผู้ใช้ใช้แอปธนาคารอะไรบ้าง → ตรวจสอบชื่อโฟลเดอร์จริงบน Samsung A52 แล้ว: **`Pictures/K PLUS`**, **`Pictures/Krungthai NEXT`**, **`Pictures/MAKE by KBank`**, **`Pictures/PaoTang`**, **`Pictures/TrueMoney`** (ใส่รองรับทั้งหมดใน C5 แล้ว)
 - ~~มือถือรุ่นอะไร~~ → Samsung Galaxy A52 5G (SM-A526B), Android 14, arm64
 
 ---
@@ -263,6 +262,7 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 | A4 | **ปิด Android Auto Backup** (`allowBackup="false"`): ระบบเคยสำรองฐานข้อมูลและรูปย่อขึ้น Google Drive ได้ ซึ่งขัดกับหลัก "ไม่ส่งข้อมูลออกนอกมือถือ" ตรวจแล้วด้วย `bmgr backupnow` → "Backup is not allowed" |
 | A4 | **เก็บรูปย่อของสลิปในแอป** (ด้านยาว ≤ 1280 px, JPEG ~60 KB) แสดงในหน้าแก้ไข ลบรายการแล้วลบรูปด้วย ทดสอบแล้วว่าลบรูปต้นฉบับในคลังรูปทิ้ง ก็ยังเปิดดูสลิปได้ |
 | C1 | **ส่งออก CSV / สำรอง / กู้คืนเป็นไฟล์** (หน้า "ข้อมูล") ผ่าน Storage Access Framework ไฟล์สำรองเป็น .zip (manifest + `transactions.csv` + รูปย่อ) กู้คืนแบบรวม ข้ามรายการซ้ำ กัน Zip Slip ทดสอบแล้ว: ล้างข้อมูลแอป → กู้คืน → ได้รายการและรูปย่อคืนครบ |
+| C5 | **ปุ่ม "หาสลิปในอัลบั้ม" (`ml/AlbumSlipScanner.kt`, `domain/SlipAlbumMatcher.kt`):** เพิ่มปุ่มบนหน้าแรกที่ขอสิทธิ์ `READ_MEDIA_IMAGES` (Android 13+) / `READ_EXTERNAL_STORAGE` (`maxSdkVersion=32`, Android 8–12) เฉพาะตอนกดปุ่ม พร้อมกล่องอธิบายว่าค้นเฉพาะโฟลเดอร์สลิปธนาคารและแอปไม่มีสิทธิ์อินเทอร์เน็ต (ปฏิเสธก็ยังใช้ Photo Picker ได้เหมือนเดิม) / Query `MediaStore` เฉพาะโฟลเดอร์แอปธนาคาร (`K PLUS`, `Krungthai NEXT`, `MAKE by KBank`, `PaoTang`, `TrueMoney` ที่ตรวจจริงจาก Samsung A52 + ธนาคารไทยหลักอื่น ๆ) โดยครั้งแรกย้อนหลัง 30 วัน ครั้งถัดไปใช้เวลาสแกนล่าสุดใน DataStore (เผื่อทับซ้อน 5 นาที) ข้ามใบที่บันทึกแล้วด้วย `slipKey` และส่งเข้าคิวหน้ายืนยันโดยไม่เปิด Photo Picker (จำกัดชุดละ 20 ใบ) / ทดสอบ end-to-end บน emulator ด้วย release APK ผ่านแล้ว (ยังรอติดตั้งทดสอบบนมือถือจริงกับโฟลเดอร์ K PLUS จริง) |
 | C4 | **จัดหมวดอัตโนมัติจากชื่อผู้รับ + ชื่อบัญชีตัวเอง (`domain/CategorySuggester.kt`):** Query ประวัติ `(receiver, category)` ล่าสุดจากตาราง `transactions` เดิม (ไม่ต้องทำ migration) + เก็บรายชื่อบัญชีตัวเองใน DataStore (`SettingsRepository`, ตั้งค่าได้ในหน้า "ข้อมูล") / normalize ชื่อผู้รับโดยตัดคำนำหน้า (`นาย/นาง/นางสาว/น.ส./Mr./Ms.`), ยุบช่องว่าง/จุด/ดอกจัน และรวมสระ `ํา` → `ำ` (รองรับชื่อที่ธนาคารบังท้ายด้วย `***`) / ลำดับความสำคัญ: ตรงชื่อบัญชีตัวเอง → เลือก `โอนเข้าบัญชีตัวเอง`, เคยมีประวัติ → เลือกหมวดล่าสุดพร้อมข้อความ `"ที่มา: เลือกให้จากครั้งก่อน"` (ผู้ใช้เปลี่ยนได้เสมอ และแตะเลือกเองจะล้างป้ายที่มา) |
 | C3 | **OCR ภาษาไทย (`tesseract4android 4.9.0` + `tessdata_fast/tha.traineddata` 1.02 MB):** ใช้ `ml/ThaiTextReader.kt` (ล็อกด้วย `Mutex`, ย่อรูปด้านยาว ≤ 1280 px, คัดลอก `tha.traineddata` ลง `filesDir` ครั้งแรก) รันคู่ขนานกับ ML Kit (ML Kit อ่านตัวเลข, Tesseract เสริมเดือนไทยและชื่อผู้รับ) + `domain/ThaiSlipParser.kt` (normalize `ํา` → `ำ`, รองรับเดือนย่อที่ติดสระล่างอย่าง `พ.ุย.`, ขยะไอคอนหน้าคำว่า `ไปยัง`, และเลขบัญชีที่อ่านเป็น `%%%`) / เก็บชื่อผู้รับในคอลัมน์ `receiver` เดิม (ไม่ต้องทำ migration) แสดงและแก้ได้ในหน้ายืนยัน หน้าแก้ไข และแถวรายการ / **ผลวัดจริงบน emulator (`Pixel_SlipTracker_36`):** เวลาอ่านต่อใบ ~354 ms (สลิปจำลองใน `ThaiTextReaderTest`), ขนาด release APK `arm64-v8a` = 27.92 MB (เดิม ~19.7 MB, +8.2 MB), `armeabi-v7a` = 20.30 MB, `x86_64` = 29.80 MB / สลิปจริงกรุงไทย 1/1 ใบใน release APK: อ่านเดือนไทยถูก (`20/11/2569 19:43`, ที่มา `วันเวลาบนสลิป` ไม่ใช่เดาเดือน) และดึงชื่อผู้รับไทยเติมในฟอร์มถูกต้อง / เพิ่มกฎ `-keep` JNI ของ Tesseract/Leptonica ใน `proguard-rules.pro` |
 | D1 | **Hilt Dependency Injection:** เพิ่ม Hilt `2.60.1` (รองรับ AGP 9.3 + KSP) และ `hilt-navigation-compose 1.4.0` สร้าง `di/AppModule.kt` จัดการ `@Singleton` ของ `AppDatabase`, `TransactionDao`, `ThumbnailStore`, `TransactionRepository`, `SettingsRepository`, `BackupManager` / ใส่ `@HiltAndroidApp` ที่ `SlipTrackerApp` และ `@AndroidEntryPoint` ที่ `MainActivity` / ย้าย ViewModel ทั้ง 6 ตัวเป็น `@HiltViewModel` + `@Inject constructor` (เลิกใช้ `AndroidViewModel` และ `as SlipTrackerApp`) และใช้ `androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()` ใน Compose ทั้ง 6 จุด / ทดสอบ unit 102 + instrumented 35 ผ่าน และติดตั้ง release APK บน emulator อ่านสลิปด้วย ML Kit ได้ปกติ |

@@ -1,5 +1,6 @@
 package com.chayakorn.sliptracker.ui
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.sliptracker.data.TransactionRepository
@@ -33,5 +34,19 @@ class AppViewModel @Inject constructor(
     /** Snackbar หายไปโดยไม่ได้กดเลิกทำ: ลบไฟล์รูปย่อจริง */
     fun commitDelete() {
         viewModelScope.launch { repository.commitDelete() }
+    }
+
+    // ----- ส่งต่อคิวสลิปจากการสแกนอัลบั้ม (C5) ไปหน้ายืนยัน -----
+    private var pendingSlips: List<Uri> = emptyList()
+
+    fun setPendingSlips(uris: List<Uri>) {
+        pendingSlips = uris
+    }
+
+    /** ดึงคิวสลิปที่ฝากไว้แล้วล้างทิ้งทันที (ป้องกันเปิดซ้ำ) */
+    fun consumePendingSlips(): List<Uri> {
+        val uris = pendingSlips
+        pendingSlips = emptyList()
+        return uris
     }
 }

@@ -1,25 +1,33 @@
 package com.chayakorn.sliptracker.ui
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.BudgetStatus
+import com.chayakorn.sliptracker.domain.SlipAlbumMatcher
 import com.chayakorn.sliptracker.domain.TimeRange
 import com.chayakorn.sliptracker.domain.isSpending
+import com.chayakorn.sliptracker.ml.AlbumScanResult
+import com.chayakorn.sliptracker.ml.AlbumSlipScanner
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -43,6 +51,12 @@ data class TodayUiState(
     val ownTransferSatang: Long get() = split.second.sumOf { it.amountSatang }
 }
 
+/** สถานะของปุ่ม "หาสลิปในอัลบั้ม" (C5) */
+data class AlbumScanUiState(
+    val isScanning: Boolean = false,
+    val statusMessage: String? = null,
+)
+
 /**
  * ViewModel ของหน้าแรก แยกจาก SlipViewModel (หน้าเพิ่มสลิป)
  * แต่ละหน้าจอมี ViewModel ของตัวเอง ไฟล์จะไม่ใหญ่เกินไป และรับผิดชอบเรื่องเดียว
@@ -51,7 +65,11 @@ data class TodayUiState(
 class HomeViewModel @Inject constructor(
     private val repository: TransactionRepository,
     private val settings: SettingsRepository,
+    private val albumScanner: AlbumSlipScanner,
 ) : ViewModel() {
+
+    private val _scanState = MutableStateFlow(AlbumScanUiState())
+    val scanState: StateFlow<AlbumScanUiState> = _scanState.asStateFlow()
 
     /**
      * "วันนี้" ในรูป Flow: เช็กวันที่ทุก 30 วินาที แต่ส่งค่าออกไปเฉพาะตอนวันที่เปลี่ยน
@@ -100,4 +118,52 @@ class HomeViewModel @Inject constructor(
             ) { spent, budget -> BudgetStatus.of(spent, budget) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** ค้นหาสลิปใหม่ในอัลบั้มธนาคารเมื่อผู้ใช้กดปุ่ม (C5) */
+    fun scanBankAlbums(onFoundSlips: (List<Uri>) -> Unit) {
+        if (_scanState.value.isScanning) return
+        _scanState.value = AlbumScanUiState(
+            isScanning = true,
+            statusMessage = "กำลังค้นหาสลิปใหม่ในอัลบั้มธนาคาร...",
+        )
+        viewModelScope.launch {
+            try {
+                val result = albumScanner.scanNewSlips()
+                if (result.newSlips.isNotEmpty()) {
+                    _scanState.value = AlbumScanUiState()
+                    onFoundSlips(result.newSlips)
+                } else {
+                    _scanState.value = AlbumScanUiState(statusMessage = formatEmptyScanMessage(result))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _scanState.value = AlbumScanUiState(
+                    statusMessage = "ค้นหาสลิปไม่สำเร็จ: ${e.message ?: e.javaClass.simpleName}",
+                )
+            }
+        }
+    }
+
+    fun onAlbumPermissionDenied() {
+        _scanState.value = AlbumScanUiState(
+            statusMessage = "ไม่ได้อนุญาตสิทธิ์อ่านรูป (ยังใช้ปุ่ม \"เพิ่มสลิป\" เลือกเองได้ตามเดิม)",
+        )
+    }
+
+    fun clearScanMessage() {
+        if (!_scanState.value.isScanning && _scanState.value.statusMessage != null) {
+            _scanState.value = AlbumScanUiState()
+        }
+    }
+}
+
+/** ข้อความแจ้งผู้ใช้เมื่อสแกนอัลบั้มแล้วไม่เจอสลิปใหม่ */
+internal fun formatEmptyScanMessage(result: AlbumScanResult): String = when {
+    result.skippedDuplicates > 0 ->
+        "ไม่พบสลิปใหม่ในอัลบั้มธนาคาร (ข้าม ${result.skippedDuplicates} ใบที่บันทึกแล้ว)"
+    result.wasFirstScan ->
+        "ไม่พบสลิปใหม่ในอัลบั้มธนาคารช่วง ${SlipAlbumMatcher.DEFAULT_LOOKBACK_DAYS} วันที่ผ่านมา"
+    else ->
+        "ไม่พบสลิปใหม่ในอัลบั้มธนาคารตั้งแต่สแกนล่าสุด"
 }

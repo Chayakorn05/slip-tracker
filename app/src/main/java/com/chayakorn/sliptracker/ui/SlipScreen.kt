@@ -76,6 +76,7 @@ private const val MAX_SLIPS = 20
 fun AddSlipScreen(
     onFinished: (String?) -> Unit,
     modifier: Modifier = Modifier,
+    initialUris: List<Uri> = emptyList(),
     // hiltViewModel() ใน NavHost = Hilt สร้าง ViewModel ที่ผูกกับ "หน้านี้" ปิดหน้าแล้วถูกล้าง เปิดใหม่ได้ตัวใหม่
     viewModel: SlipViewModel = hiltViewModel(),
 ) {
@@ -94,12 +95,18 @@ fun AddSlipScreen(
         pickImagesLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
-    // เปิด Photo Picker ครั้งเดียวตอนเข้าหน้า (rememberSaveable กันเปิดซ้ำตอนหมุนจอ)
-    var pickerLaunched by rememberSaveable { mutableStateOf(false) }
+    // เริ่มงานครั้งเดียวตอนเข้าหน้า (rememberSaveable กันเปิดซ้ำตอนหมุนจอ):
+    // - ถ้าได้รายการรูปจากการสแกนอัลบั้ม (C5) ให้เข้าคิวทันทีโดยไม่ต้องเปิด Photo Picker
+    // - ถ้าเข้ามาจากปุ่ม "เพิ่มสลิป" ปกติ ให้เปิด Photo Picker
+    var initialized by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (!pickerLaunched) {
-            pickerLaunched = true
-            launchPicker()
+        if (!initialized) {
+            initialized = true
+            if (initialUris.isNotEmpty()) {
+                viewModel.onImagesPicked(initialUris)
+            } else {
+                launchPicker()
+            }
         }
     }
 

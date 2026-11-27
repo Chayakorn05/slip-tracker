@@ -17,6 +17,17 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
     <!--
+        C5: สิทธิ์อ่านรูปสำหรับปุ่ม "หาสลิปในอัลบั้ม" เท่านั้น (ขอเมื่อผู้ใช้กดปุ่ม ไม่ขอตอนเปิดแอป)
+        - Android 13+ (API 33+): ใช้ READ_MEDIA_IMAGES
+        - Android 8–12 (API 26–32): ใช้ READ_EXTERNAL_STORAGE (maxSdkVersion=32)
+        หมายเหตุ: แอปไม่มีสิทธิ์ INTERNET (ตัดออกด้านบน) จึงไม่สามารถส่งรูปออกไปนอกเครื่องได้
+    -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
+    <!--
         android:name = คลาส Application ของเรา (สร้างฐานข้อมูลครั้งเดียวทั้งแอป)
 
         android:allowBackup="false" = ปิด Android Auto Backup

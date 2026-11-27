@@ -5,6 +5,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -96,6 +97,10 @@ fun AppNavHost(
             HomeScreen(
                 message = message,
                 onAddSlipClick = { navController.navigate(Routes.ADD_SLIP) },
+                onSlipsFound = { uris ->
+                    appViewModel.setPendingSlips(uris)
+                    navController.navigate(Routes.ADD_SLIP)
+                },
                 onMonthClick = { navController.navigate(Routes.MONTH) },
                 onDataClick = { navController.navigate(Routes.DATA) },
                 onTransactionClick = { id -> navController.navigate(Routes.edit(id)) },
@@ -103,7 +108,11 @@ fun AppNavHost(
         }
 
         composable(Routes.ADD_SLIP) {
-            AddSlipScreen(onFinished = { message -> navController.finishWith(message) })
+            val initialUris = remember { appViewModel.consumePendingSlips() }
+            AddSlipScreen(
+                initialUris = initialUris,
+                onFinished = { message -> navController.finishWith(message) },
+            )
         }
 
         composable(Routes.DATA) {

@@ -1,6 +1,7 @@
 package com.chayakorn.sliptracker.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -162,5 +163,48 @@ class HomeContentTest {
         assertTrue(monthClicked)
         assertTrue(dataClicked)
         assertEquals(42L, clickedTransactionId)
+    }
+
+    @Test
+    fun albumScanButton_triggersCallbackAndDisablesWhileScanning() {
+        var scanClicked = false
+
+        composeRule.setContent {
+            SlipTrackerTheme {
+                HomeContent(
+                    today = TodayUiState(date = testDate, items = emptyList()),
+                    budget = null,
+                    message = null,
+                    onAddSlipClick = {},
+                    onMonthClick = {},
+                    onDataClick = {},
+                    onTransactionClick = {},
+                    onScanAlbumsClick = { scanClicked = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("หาสลิปในอัลบั้ม").assertIsDisplayed().performClick()
+        assertTrue(scanClicked)
+    }
+
+    @Test
+    fun albumScanButton_showsScanningLabelAndDisablesWhenBusy() {
+        composeRule.setContent {
+            SlipTrackerTheme {
+                HomeContent(
+                    today = TodayUiState(date = testDate, items = emptyList()),
+                    budget = null,
+                    message = "กำลังค้นหาสลิปใหม่ในอัลบั้มธนาคาร...",
+                    onAddSlipClick = {},
+                    onMonthClick = {},
+                    onDataClick = {},
+                    onTransactionClick = {},
+                    isScanningAlbums = true,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("กำลังค้นหาสลิปในอัลบั้ม...").assertIsDisplayed().assertIsNotEnabled()
     }
 }

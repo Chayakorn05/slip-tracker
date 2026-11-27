@@ -7,6 +7,7 @@ import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.data.ThumbnailStore
 import com.chayakorn.sliptracker.data.TransactionDao
 import com.chayakorn.sliptracker.data.TransactionRepository
+import com.chayakorn.sliptracker.ml.AlbumSlipScanner
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -62,4 +63,12 @@ object AppModule {
         thumbnails: ThumbnailStore,
         settings: SettingsRepository,
     ): BackupManager = BackupManager(context, repository, thumbnails, settings)
+
+    @Provides
+    @Singleton
+    fun provideAlbumSlipScanner(
+        @ApplicationContext context: Context,
+        repository: TransactionRepository,
+        settings: SettingsRepository,
+    ): AlbumSlipScanner = AlbumSlipScanner(context, repository, settings)
 }

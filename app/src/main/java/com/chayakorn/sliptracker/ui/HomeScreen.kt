@@ -1,5 +1,12 @@
 package com.chayakorn.sliptracker.ui
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -21,11 +29,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chayakorn.sliptracker.data.TransactionEntity
@@ -46,6 +59,7 @@ import java.time.ZoneId
 fun HomeScreen(
     message: String?,
     onAddSlipClick: () -> Unit,
+    onSlipsFound: (List<Uri>) -> Unit,
     onMonthClick: () -> Unit,
     onDataClick: () -> Unit,
     onTransactionClick: (Long) -> Unit,
@@ -54,16 +68,86 @@ fun HomeScreen(
 ) {
     val today by viewModel.todayState.collectAsStateWithLifecycle()
     val budget by viewModel.monthBudget.collectAsStateWithLifecycle()
+    val scanState by viewModel.scanState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var showPermissionDialog by rememberSaveable { mutableStateOf(false) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted || hasAlbumReadPermission(context)) {
+            viewModel.scanBankAlbums(onSlipsFound)
+        } else {
+            viewModel.onAlbumPermissionDenied()
+        }
+    }
+
     HomeContent(
         today = today,
         budget = budget,
-        message = message,
-        onAddSlipClick = onAddSlipClick,
+        message = scanState.statusMessage ?: message,
+        onAddSlipClick = {
+            viewModel.clearScanMessage()
+            onAddSlipClick()
+        },
         onMonthClick = onMonthClick,
         onDataClick = onDataClick,
         onTransactionClick = onTransactionClick,
         modifier = modifier,
+        isScanningAlbums = scanState.isScanning,
+        onScanAlbumsClick = {
+            if (hasAlbumReadPermission(context)) {
+                viewModel.scanBankAlbums(onSlipsFound)
+            } else {
+                showPermissionDialog = true
+            }
+        },
     )
+
+    if (showPermissionDialog) {
+        AlertDialog(
+            onDismissRequest = { showPermissionDialog = false },
+            title = { Text("ขอสิทธิ์อ่านรูปในอัลบั้มสลิป") },
+            text = {
+                Text(
+                    "แอปจะค้นหาเฉพาะรูปในโฟลเดอร์สลิปของแอปธนาคาร (เช่น K PLUS, Krungthai NEXT, MAKE by KBank, PaoTang, TrueMoney) " +
+                        "และข้ามใบที่บันทึกแล้วให้อัตโนมัติ\n\n" +
+                        "แอปนี้ไม่มีสิทธิ์ใช้อินเทอร์เน็ต จึงไม่สามารถส่งรูปออกไปนอกเครื่องได้ " +
+                        "หากไม่อนุญาตยังใช้ปุ่ม \"เพิ่มสลิป\" เลือกเองได้ตามเดิม",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showPermissionDialog = false
+                    permissionLauncher.launch(albumReadPermission())
+                }) { Text("อนุญาต") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPermissionDialog = false }) { Text("ยกเลิก") }
+            },
+        )
+    }
+}
+
+private fun albumReadPermission(): String =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_IMAGES
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+private fun hasAlbumReadPermission(context: Context): Boolean {
+    if (ContextCompat.checkSelfPermission(context, albumReadPermission()) == PackageManager.PERMISSION_GRANTED) {
+        return true
+    }
+    // Android 14+ รองรับสิทธิ์แบบเลือกเฉพาะบางรูป (READ_MEDIA_VISUAL_USER_SELECTED)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+    return false
 }
 
 /**
@@ -82,6 +166,8 @@ fun HomeContent(
     onDataClick: () -> Unit,
     onTransactionClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    isScanningAlbums: Boolean = false,
+    onScanAlbumsClick: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -106,6 +192,13 @@ fun HomeContent(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = onAddSlipClick, modifier = Modifier.weight(1f)) { Text("เพิ่มสลิป") }
             OutlinedButton(onClick = onMonthClick, modifier = Modifier.weight(1f)) { Text("สรุปเดือน") }
+        }
+        OutlinedButton(
+            onClick = onScanAlbumsClick,
+            enabled = !isScanningAlbums,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(if (isScanningAlbums) "กำลังค้นหาสลิปในอัลบั้ม..." else "หาสลิปในอัลบั้ม")
         }
         TextButton(onClick = onDataClick) { Text("สำรอง / ส่งออกข้อมูล") }
 
