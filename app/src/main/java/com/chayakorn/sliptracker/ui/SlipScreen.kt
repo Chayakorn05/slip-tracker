@@ -45,8 +45,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.domain.AmountInput
@@ -76,8 +76,8 @@ private const val MAX_SLIPS = 20
 fun AddSlipScreen(
     onFinished: (String?) -> Unit,
     modifier: Modifier = Modifier,
-    // viewModel() ใน NavHost = ViewModel ผูกกับ "หน้านี้" ปิดหน้าแล้ว ViewModel ถูกล้าง เปิดใหม่ได้ตัวใหม่
-    viewModel: SlipViewModel = viewModel(),
+    // hiltViewModel() ใน NavHost = Hilt สร้าง ViewModel ที่ผูกกับ "หน้านี้" ปิดหน้าแล้วถูกล้าง เปิดใหม่ได้ตัวใหม่
+    viewModel: SlipViewModel = hiltViewModel(),
 ) {
     // แปลง StateFlow เป็น State ของ Compose: ค่าใน ViewModel เปลี่ยน → หน้าจอวาดใหม่เอง
     // WithLifecycle = หยุดฟังเมื่อแอปไปอยู่เบื้องหลัง (ประหยัดแบตเตอรี่)

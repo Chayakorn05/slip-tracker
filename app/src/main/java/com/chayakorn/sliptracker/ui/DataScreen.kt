@@ -19,8 +19,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 
 /**
  * หน้า "ข้อมูล" (C1): ส่งออก CSV, สำรองข้อมูล, กู้คืน
@@ -34,7 +34,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 fun DataScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: DataViewModel = viewModel(),
+    viewModel: DataViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 

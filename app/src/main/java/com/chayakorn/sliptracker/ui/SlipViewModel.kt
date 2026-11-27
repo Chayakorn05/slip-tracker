@@ -1,11 +1,11 @@
 package com.chayakorn.sliptracker.ui
 
-import android.app.Application
+import android.content.Context
 import android.net.Uri
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.chayakorn.sliptracker.SlipTrackerApp
+import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.AmountInput
@@ -24,6 +24,8 @@ import com.chayakorn.sliptracker.domain.isSpending
 import com.chayakorn.sliptracker.ml.ImageTimeReader
 import com.chayakorn.sliptracker.ml.QrReader
 import com.chayakorn.sliptracker.ml.TextReader
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,6 +42,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
+import javax.inject.Inject
 
 /**
  * ข้อมูลทั้งหมดที่หน้าจอต้องใช้ รวมไว้ในก้อนเดียว (เรียกว่า UI state)
@@ -99,21 +102,20 @@ private data class SlipDraft(
 /**
  * ViewModel = "สมอง" ของหน้าจอ เก็บ state และทำงานที่ไม่เกี่ยวกับการวาด
  * - รอดตอนหมุนจอ, งานใน viewModelScope ถูกยกเลิกเองเมื่อปิดหน้าจอจริง
- * - AndroidViewModel = เข้าถึง Application ได้ (ML Kit ต้องใช้ Context, และฐานข้อมูลอยู่ใน SlipTrackerApp)
+ * - @HiltViewModel (D1) = Hilt ฉีด Repository, Settings, SavedStateHandle และ @ApplicationContext ให้
  *
  * SavedStateHandle (A5): ViewModel รอดตอนหมุนจอ แต่ "ไม่รอด" ถ้าระบบปิดแอปทิ้งตอนอยู่เบื้องหลัง
  * (process death เช่น เปิดกล้องหรือเกมแล้วหน่วยความจำไม่พอ) ค่าที่ใส่ใน SavedStateHandle
  * ระบบจะเก็บลงดิสก์ให้ และส่งคืนมาตอนผู้ใช้กลับมาที่แอป
  * ข้อจำกัด: เก็บได้เฉพาะข้อมูลเล็ก ๆ ที่แปลงเป็น Bundle ได้ (ตัวเลข, String, Uri, ArrayList ฯลฯ)
  */
-class SlipViewModel(
-    application: Application,
+@HiltViewModel
+class SlipViewModel @Inject constructor(
+    @param:ApplicationContext private val appContext: Context,
+    private val repository: TransactionRepository,
+    private val settings: SettingsRepository,
     private val savedState: SavedStateHandle,
-) : AndroidViewModel(application) {
-
-    private val repository: TransactionRepository =
-        (application as SlipTrackerApp).transactionRepository
-    private val settings = (application as SlipTrackerApp).settingsRepository
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SlipUiState())
     val uiState: StateFlow<SlipUiState> = _uiState.asStateFlow()
@@ -260,7 +262,7 @@ class SlipViewModel(
         )
 
         processJob = viewModelScope.launch {
-            val context = getApplication<Application>()
+            val context = appContext
 
             val qrJob = async { attempt { QrReader.read(context, uri) } }
             val ocrJob = async { attempt { TextReader.read(context, uri) } }

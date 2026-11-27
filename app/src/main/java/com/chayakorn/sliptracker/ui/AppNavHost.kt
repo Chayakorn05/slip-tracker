@@ -6,7 +6,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
@@ -48,7 +48,7 @@ fun AppNavHost(
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
     // ViewModel ที่ขอ "นอก" NavHost = ผูกกับ Activity อยู่ได้ตลอดไม่ว่าจะเปลี่ยนไปหน้าไหน
-    appViewModel: AppViewModel = viewModel(),
+    appViewModel: AppViewModel = hiltViewModel(),
 ) {
     val navController = rememberNavController()
     // coroutine scope ที่อยู่ตราบเท่าที่ AppNavHost ยังแสดงอยู่ ใช้รอผลของ Snackbar

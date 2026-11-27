@@ -53,14 +53,15 @@
 
 ## สถาปัตยกรรม
 
-MVVM + Repository แบ่งเป็น 4 ส่วน
+MVVM + Repository + Hilt DI แบ่งเป็น 5 ส่วน
 
 ```
 app/src/main/java/com/chayakorn/sliptracker/
-├── ui/       Compose screens, ViewModel (StateFlow), Navigation
+├── ui/       Compose screens, ViewModel (StateFlow + @HiltViewModel), Navigation
 ├── domain/   ฟังก์ชันล้วน (Kotlin ล้วน ไม่มีคลาส Android) → ทดสอบบนคอมได้ทันที
-│             SlipParser, TxnTimeResolver, SlipKey, TimeRange, AmountInput, BatchSummary
-├── data/     Room: Entity, DAO (GROUP BY รายวัน/หมวด), Database, Repository
+│             SlipParser, TxnTimeResolver, SlipKey, TimeRange, AmountInput, BatchSummary, ThaiDateFormat
+├── data/     Room: Entity, DAO (GROUP BY รายวัน/หมวด), Database, Repository, DataStore, BackupManager
+├── di/       Hilt Module (AppModule) จัดการ Singleton ของฐานข้อมูลและ Repository
 └── ml/       ตัวห่อ ML Kit และการอ่านไฟล์รูป: QrReader, TextReader, ImageTimeReader
 ```
 
@@ -69,12 +70,12 @@ app/src/main/java/com/chayakorn/sliptracker/
 | ส่วน | ที่ใช้ |
 |---|---|
 | ภาษา / UI | Kotlin, Jetpack Compose (Material 3), Navigation Compose |
-| สถาปัตยกรรม | ViewModel, StateFlow, Coroutines / Flow |
-| ฐานข้อมูล | Room 2.8 (KSP) พร้อม migration และ schema export, เงินเก็บเป็นสตางค์ (`Long`) |
+| สถาปัตยกรรม | ViewModel, StateFlow, Coroutines / Flow, Hilt 2.60 (DI via KSP) |
+| ฐานข้อมูล | Room 2.8 (KSP) พร้อม migration และ schema export, DataStore Preferences, เงินเก็บเป็นสตางค์ (`Long`) |
 | อ่านสลิป | ML Kit Barcode Scanning + Text Recognition (bundled), ExifInterface |
 | แสดงรูป | Coil 3 |
 | Build | Android Gradle Plugin 9.3 (built-in Kotlin), Gradle 9.5, version catalog |
-| Test | JUnit 4 (unit), AndroidX Test (Room บน emulator), GitHub Actions |
+| Test | JUnit 4 (unit), AndroidX Test + Compose UI Test (บน emulator), GitHub Actions |
 
 minSdk 26 (Android 8.0, ทดสอบบน emulator แล้ว) / targetSdk 37
 

@@ -1,18 +1,18 @@
 package com.chayakorn.sliptracker.ui
 
-import android.app.Application
 import android.net.Uri
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.chayakorn.sliptracker.SlipTrackerApp
 import com.chayakorn.sliptracker.data.BackupManager
 import com.chayakorn.sliptracker.domain.AmountInput
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import javax.inject.Inject
 
 data class DataUiState(
     val isWorking: Boolean = false,
@@ -21,9 +21,10 @@ data class DataUiState(
 )
 
 /** ViewModel ของหน้า "ข้อมูล": ส่งออก CSV, สำรอง, กู้คืน (C1) */
-class DataViewModel(application: Application) : AndroidViewModel(application) {
-
-    private val backup = (application as SlipTrackerApp).backupManager
+@HiltViewModel
+class DataViewModel @Inject constructor(
+    private val backup: BackupManager,
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DataUiState())
     val uiState: StateFlow<DataUiState> = _uiState.asStateFlow()

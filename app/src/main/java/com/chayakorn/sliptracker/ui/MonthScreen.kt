@@ -28,8 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.sliptracker.data.CategoryTotal
 import com.chayakorn.sliptracker.data.DailyTotal
 import com.chayakorn.sliptracker.domain.AmountInput
@@ -47,7 +47,7 @@ fun MonthScreen(
     onBack: () -> Unit,
     onTransactionClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: MonthViewModel = viewModel(),
+    viewModel: MonthViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // วันที่เลือกในกราฟ (C2): เปลี่ยนเดือนแล้วล้างการเลือก (key = เดือน) และรอดตอนหมุนจอ (rememberSaveable)

@@ -1,13 +1,13 @@
 package com.chayakorn.sliptracker.ui
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.chayakorn.sliptracker.SlipTrackerApp
 import com.chayakorn.sliptracker.data.TransactionEntity
+import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.UNCATEGORIZED
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +18,7 @@ import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import javax.inject.Inject
 
 data class EditUiState(
     val isLoading: Boolean = true,
@@ -47,12 +48,11 @@ data class EditUiState(
  * Navigation ใส่ argument ของ route (เช่น id จาก "edit/5") ไว้ในนี้ให้อัตโนมัติ
  * และค่าในนี้รอดแม้ระบบปิดแอปทิ้งตอนอยู่เบื้องหลัง (process death)
  */
-class EditViewModel(
-    application: Application,
+@HiltViewModel
+class EditViewModel @Inject constructor(
+    private val repository: TransactionRepository,
     private val savedStateHandle: SavedStateHandle,
-) : AndroidViewModel(application) {
-
-    private val repository = (application as SlipTrackerApp).transactionRepository
+) : ViewModel() {
 
     // checkNotNull = ถ้าไม่มี id แปลว่าเรียกหน้านี้ผิดวิธี ให้ crash พร้อมข้อความชัด ๆ ดีกว่าทำงานผิดเงียบ ๆ
     private val id: Long = checkNotNull(savedStateHandle[ARG_ID]) { "EditViewModel ต้องมี argument \"$ARG_ID\"" }

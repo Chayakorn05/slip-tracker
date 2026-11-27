@@ -180,10 +180,11 @@ data class TransactionEntity(
 
 ### สถาปัตยกรรม (ตามที่ทำจริง)
 ```
-SlipTrackerApp.kt  ← สร้างฐานข้อมูลครั้งเดียวทั้งแอป (manual dependency injection)
-ui/      ← Compose screens + ViewModel + AppNavHost (Home, AddSlip, Month, Edit)
-domain/  ← ฟังก์ชันล้วน ทดสอบบนคอมได้: SlipParser, TxnTimeResolver, SlipKey, TimeRange, AmountInput, BatchSummary
-data/    ← Room (Entity, DAO, Database), Repository
+SlipTrackerApp.kt  ← @HiltAndroidApp (Hilt DI ผ่าน di/AppModule.kt)
+ui/      ← Compose screens (hiltViewModel()) + @HiltViewModel + AppNavHost (Home, AddSlip, Month, Edit, Data)
+domain/  ← ฟังก์ชันล้วน ทดสอบบนคอมได้: SlipParser, TxnTimeResolver, SlipKey, TimeRange, AmountInput, BatchSummary, Budget, ThaiDateFormat
+data/    ← Room (Entity, DAO, Database), DataStore (SettingsRepository), Repository, ThumbnailStore, BackupManager
+di/      ← Hilt Module (AppModule) ให้ @Singleton ของ Database, DAO, Repository, BackupManager
 ml/      ← ตัวห่อ ML Kit และการอ่านไฟล์รูป: QrReader, TextReader, ImageTimeReader
 ```
 
@@ -262,6 +263,7 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 | A4 | **ปิด Android Auto Backup** (`allowBackup="false"`): ระบบเคยสำรองฐานข้อมูลและรูปย่อขึ้น Google Drive ได้ ซึ่งขัดกับหลัก "ไม่ส่งข้อมูลออกนอกมือถือ" ตรวจแล้วด้วย `bmgr backupnow` → "Backup is not allowed" |
 | A4 | **เก็บรูปย่อของสลิปในแอป** (ด้านยาว ≤ 1280 px, JPEG ~60 KB) แสดงในหน้าแก้ไข ลบรายการแล้วลบรูปด้วย ทดสอบแล้วว่าลบรูปต้นฉบับในคลังรูปทิ้ง ก็ยังเปิดดูสลิปได้ |
 | C1 | **ส่งออก CSV / สำรอง / กู้คืนเป็นไฟล์** (หน้า "ข้อมูล") ผ่าน Storage Access Framework ไฟล์สำรองเป็น .zip (manifest + `transactions.csv` + รูปย่อ) กู้คืนแบบรวม ข้ามรายการซ้ำ กัน Zip Slip ทดสอบแล้ว: ล้างข้อมูลแอป → กู้คืน → ได้รายการและรูปย่อคืนครบ |
+| D1 | **Hilt Dependency Injection:** เพิ่ม Hilt `2.60.1` (รองรับ AGP 9.3 + KSP) และ `hilt-navigation-compose 1.4.0` สร้าง `di/AppModule.kt` จัดการ `@Singleton` ของ `AppDatabase`, `TransactionDao`, `ThumbnailStore`, `TransactionRepository`, `SettingsRepository`, `BackupManager` / ใส่ `@HiltAndroidApp` ที่ `SlipTrackerApp` และ `@AndroidEntryPoint` ที่ `MainActivity` / ย้าย ViewModel ทั้ง 6 ตัวเป็น `@HiltViewModel` + `@Inject constructor` (เลิกใช้ `AndroidViewModel` และ `as SlipTrackerApp`) และใช้ `androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()` ใน Compose ทั้ง 6 จุด / ทดสอบ unit 102 + instrumented 35 ผ่าน และติดตั้ง release APK บน emulator อ่านสลิปด้วย ML Kit ได้ปกติ |
 | D2 | **Compose UI test (10 ข้อ):** เพิ่ม `ui-test-junit4` (ใช้ `v2.createComposeRule` ของ Compose BOM 2026.11.01) และ `ui-test-manifest` ทดสอบส่วนวาดล้วน 3 จุดบน emulator: `HomeContentTest` (4 ข้อ: ยอดวันนี้ พ.ศ., การ์ดงบ+เกินงบ+TalkBack, โอนเข้าบัญชีตัวเอง, กดปุ่ม/แถว), `BudgetDialogTest` (3 ข้อ: ค่าผิดปุ่มปิด, ค่าถูกคืนสตางค์, ลบงบ), `TransactionFormTest` (3 ข้อ: วันที่ พ.ศ.+ที่มาเวลา, เลือก/ยกเลิกชิปหมวด, ตรวจยอดเงิน) ผ่านครบ 35/35 |
 | D3 | **แสดงปีเป็น พ.ศ. (`ThaiDateFormat`):** รวมตัวจัดรูปแบบวันเวลาฝั่ง UI ไว้ที่ `domain/ThaiDateFormat.kt` (บวก 543 เอง + ชื่อเดือนไทยคงที่ ทำงานเหมือนกันตั้งแต่ Android 8 ถึง unit test) แสดง พ.ศ. ที่หน้าแรก (`27/11/2569`), หน้าสรุปเดือน (`พฤศจิกายน 2569`), หน้ายืนยัน, หน้าแก้ไข และข้อความเตือนงบ / ฐานข้อมูล, CSV ส่งออก และไฟล์สำรองยังเก็บเป็น ค.ศ. ตามมาตรฐานสากล |
 | C6.1 | **เก็บงบรายเดือนในไฟล์สำรอง .zip:** เพิ่ม `BackupCodec.encodeManifest` / `decodeManifest` ใส่ `monthlyBudgetSatang=...` ใน `slip-tracker-backup.txt` ตอนกู้คืนใช้ `SettingsRepository.setMonthlyBudgetIfUnset` กู้งบเฉพาะเมื่อเครื่องยังไม่ได้ตั้ง (ไม่ทับงบเดิม) รองรับไฟล์สำรองเก่าที่ไม่มีบรรทัดนี้ และแสดงในข้อความผลกู้คืนว่ากู้งบคืนหรือคงงบเดิมไว้ |

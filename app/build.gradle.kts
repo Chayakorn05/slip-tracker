@@ -5,8 +5,9 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)  // ทำให้ module นี้ build เป็นแอป Android (.apk)
     alias(libs.plugins.kotlin.compose)       // Compose compiler: แปลง @Composable ให้ทำงานได้
-    alias(libs.plugins.ksp)                  // KSP: อ่าน annotation ของ Room (@Entity, @Dao) แล้วสร้างโค้ด SQL ให้
+    alias(libs.plugins.ksp)                  // KSP: อ่าน annotation ของ Room และ Hilt แล้วสร้างโค้ดให้ตอน compile
     alias(libs.plugins.room)                 // Room Gradle plugin: จัดการไฟล์ schema สำหรับ migration
+    alias(libs.plugins.hilt.android)         // Hilt: สร้างโค้ด dependency injection (D1)
     // หมายเหตุ: AGP 9 มี Kotlin ในตัวแล้ว จึงไม่ต้องใส่ plugin org.jetbrains.kotlin.android
 }
 
@@ -130,6 +131,11 @@ dependencies {
 
     // DataStore: เก็บค่าตั้งค่าของผู้ใช้ (งบรายเดือน C6) แทน SharedPreferences
     implementation(libs.androidx.datastore.preferences)
+
+    // Hilt: dependency injection สร้างและส่งต่อ Database/Repository ให้ ViewModel อัตโนมัติ (D1)
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
+    implementation(libs.androidx.hilt.navigation.compose)  // hiltViewModel() ใน Compose Navigation
 
     // ใช้เฉพาะตอน debug: ทำให้ @Preview แสดงใน Android Studio และให้ Compose UI test เปิด Activity ได้
     debugImplementation(libs.androidx.compose.ui.tooling)

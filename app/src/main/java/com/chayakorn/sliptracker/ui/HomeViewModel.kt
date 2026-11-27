@@ -1,13 +1,14 @@
 package com.chayakorn.sliptracker.ui
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.chayakorn.sliptracker.SlipTrackerApp
+import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.data.TransactionEntity
+import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.BudgetStatus
 import com.chayakorn.sliptracker.domain.TimeRange
 import com.chayakorn.sliptracker.domain.isSpending
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import javax.inject.Inject
 
 /** ข้อมูลของหน้าแรก: รายการของวันนี้ (ทุกหมวด รวมโอนเข้าบัญชีตัวเอง) */
 data class TodayUiState(
@@ -45,10 +47,11 @@ data class TodayUiState(
  * ViewModel ของหน้าแรก แยกจาก SlipViewModel (หน้าเพิ่มสลิป)
  * แต่ละหน้าจอมี ViewModel ของตัวเอง ไฟล์จะไม่ใหญ่เกินไป และรับผิดชอบเรื่องเดียว
  */
-class HomeViewModel(application: Application) : AndroidViewModel(application) {
-
-    private val repository = (application as SlipTrackerApp).transactionRepository
-    private val settings = (application as SlipTrackerApp).settingsRepository
+@HiltViewModel
+class HomeViewModel @Inject constructor(
+    private val repository: TransactionRepository,
+    private val settings: SettingsRepository,
+) : ViewModel() {
 
     /**
      * "วันนี้" ในรูป Flow: เช็กวันที่ทุก 30 วินาที แต่ส่งค่าออกไปเฉพาะตอนวันที่เปลี่ยน
