@@ -12,6 +12,7 @@ composeBom = "2026.11.01"
 coil = "3.6.3"                 # โหลดและแสดงรูปจาก Uri
 mlkitBarcode = "17.3.0"        # ML Kit อ่าน QR (แบบ bundled: โมเดลอยู่ในแอป ใช้ได้ทันทีแม้ไม่มีเน็ต)
 mlkitTextRecognition = "16.0.1"  # ML Kit OCR ภาษาละติน (แบบ bundled)
+tesseract4android = "4.9.0"      # Tesseract OCR ภาษาไทยแบบออฟไลน์ในเครื่อง (C3, ตรวจเมื่อ 27 พ.ย. 2026)
 coroutinesPlayServices = "1.11.0"  # แปลง Task ของ Google ให้ใช้ await() ใน coroutine ได้
 junit = "4.13.2"               # unit test framework (รันบนคอม ไม่ต้องใช้ emulator)
 exifinterface = "1.4.2"        # อ่าน EXIF (ข้อมูลแฝงในไฟล์รูป เช่น เวลาถ่าย)
@@ -43,6 +44,7 @@ androidx-compose-material3 = { group = "androidx.compose.material3", name = "mat
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkitBarcode" }
 mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitTextRecognition" }
+tesseract4android = { group = "cz.adaptech.tesseract4android", name = "tesseract4android", version.ref = "tesseract4android" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
 kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "coroutinesPlayServices" }

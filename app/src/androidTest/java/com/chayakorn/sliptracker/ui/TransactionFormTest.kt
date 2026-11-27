@@ -127,4 +127,35 @@ class TransactionFormTest {
         amountField.performTextInput("50.00")
         composeRule.onNodeWithText("เดาจากรูป ตรวจสอบให้ถูกต้อง").assertIsDisplayed()
     }
+
+    @Test
+    fun displaysAndEditsReceiverField() {
+        composeRule.setContent {
+            SlipTrackerTheme {
+                var receiver by remember { mutableStateOf("ร้านข้าวมันไก่ ป้าแดง") }
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    TransactionFormFields(
+                        amountText = "50.00",
+                        amountHint = "เดาจากรูป ตรวจสอบให้ถูกต้อง",
+                        dateTime = sampleDateTime,
+                        timeSource = null,
+                        category = null,
+                        note = "",
+                        onAmountChange = {},
+                        onDateChange = {},
+                        onTimeChange = { _, _ -> },
+                        onCategoryClick = {},
+                        onNoteChange = {},
+                        receiver = receiver,
+                        onReceiverChange = { receiver = it },
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("ร้านข้าวมันไก่ ป้าแดง").assertIsDisplayed()
+        composeRule.onNodeWithText("ผู้รับ / ร้านค้า (ไม่บังคับ)").performTextClearance()
+        composeRule.onNodeWithText("ผู้รับ / ร้านค้า (ไม่บังคับ)").performTextInput("ร้านกาแฟ")
+        composeRule.onNodeWithText("ร้านกาแฟ").assertIsDisplayed()
+    }
 }

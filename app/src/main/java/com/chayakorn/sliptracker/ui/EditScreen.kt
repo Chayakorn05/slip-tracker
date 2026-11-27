@@ -96,6 +96,8 @@ fun EditScreen(
                     onTimeChange = viewModel::onTimeChange,
                     onCategoryClick = viewModel::onCategoryClick,
                     onNoteChange = viewModel::onNoteChange,
+                    receiver = state.receiver,
+                    onReceiverChange = viewModel::onReceiverChange,
                 )
 
                 state.error?.let {

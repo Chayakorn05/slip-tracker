@@ -61,6 +61,8 @@ fun TransactionFormFields(
     onCategoryClick: (String) -> Unit,
     onNoteChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    receiver: String = "",
+    onReceiverChange: (String) -> Unit = {},
 ) {
     // state ของ "ตัว UI" เอง (dialog เปิดอยู่ไหม) เก็บใน Composable ได้ ไม่ต้องย้ายไป ViewModel
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
@@ -114,6 +116,15 @@ fun TransactionFormFields(
                 },
             )
         }
+
+        // ----- ผู้รับ / ร้านค้า (C3: อ่านจาก OCR ภาษาไทย แก้ได้) -----
+        OutlinedTextField(
+            value = receiver,
+            onValueChange = onReceiverChange,
+            label = { Text("ผู้รับ / ร้านค้า (ไม่บังคับ)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
 
         // ----- หมวด -----
         Text("หมวด", style = MaterialTheme.typography.titleSmall)

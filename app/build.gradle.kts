@@ -119,6 +119,8 @@ dependencies {
     implementation(libs.mlkit.barcode.scanning)
     // ML Kit Text Recognition: OCR อ่านตัวอักษรละตินและตัวเลขจากรูป (ภาษาไทยอ่านไม่ได้)
     implementation(libs.mlkit.text.recognition)
+    // Tesseract4Android: OCR ภาษาไทยแบบออฟไลน์ เสริม ML Kit เพื่ออ่านชื่อเดือนไทยและชื่อผู้รับ (C3)
+    implementation(libs.tesseract4android)
     // ExifInterface ของ AndroidX: อ่าน EXIF จาก InputStream ได้ (ใช้กับ Uri ของ Photo Picker)
     implementation(libs.androidx.exifinterface)
     // ทำให้เขียน task.await() แทน callback addOnSuccessListener { } ได้

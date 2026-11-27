@@ -14,3 +14,8 @@
 #         ไม่มีโค้ดไหนเรียก constructor ตรง ๆ R8 จึงตัด constructor ว่าง ( <init>() ) ทิ้ง
 # แก้: บอก R8 ให้เก็บ constructor ว่างของคลาส Registrar ทุกตัวใน ML Kit ไว้
 -keep class com.google.mlkit.**.*Registrar { <init>(); }
+
+# ----- Tesseract4Android (C3) -----
+# Tesseract เรียกโค้ด C++ (Leptonica / Tesseract) ผ่าน JNI ถ้า R8 ย่อชื่อหรือตัดคลาสสะพานออกจะ crash ตอนรัน release
+-keep class com.googlecode.tesseract.android.** { *; }
+-keep class com.googlecode.leptonica.android.** { *; }

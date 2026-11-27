@@ -16,8 +16,8 @@
 ## ฟีเจอร์
 
 - เลือกสลิปจาก **Photo Picker** ได้ครั้งละหลายใบ (ไม่ต้องขอสิทธิ์อ่านคลังรูปทั้งหมด)
-- อ่าน **QR** และ **ข้อความ (OCR)** บนสลิปด้วย Google ML Kit แบบออฟไลน์
-- **เดายอดเงินและเวลาโอน** ให้อัตโนมัติ แล้วให้ผู้ใช้ตรวจ/แก้ทีละใบก่อนบันทึก
+- อ่าน **QR**, **ตัวเลข (ML Kit)** และ **ภาษาไทย (Tesseract 4.9 + `tha.traineddata`)** บนสลิปแบบออฟไลน์ในเครื่อง
+- **เดายอดเงิน เวลาโอน (รวมเดือนภาษาไทย) และชื่อผู้รับ / ร้านค้า** ให้อัตโนมัติ แล้วให้ผู้ใช้ตรวจ/แก้ทีละใบก่อนบันทึก
 - **กันบันทึกซ้ำ** ด้วยข้อความใน QR (มีรหัสอ้างอิงของรายการ) หรือ SHA-256 ของไฟล์
 - **เก็บรูปย่อของสลิปไว้ในแอป** เปิดดูย้อนหลังได้ แม้ลบรูปต้นฉบับในคลังรูปไปแล้ว
 - **ส่งออก CSV** (เปิดใน Excel ได้) และ **สำรอง / กู้คืน** เป็นไฟล์ .zip ที่ผู้ใช้เลือกที่เก็บเอง
@@ -72,7 +72,7 @@ app/src/main/java/com/chayakorn/sliptracker/
 | ภาษา / UI | Kotlin, Jetpack Compose (Material 3), Navigation Compose |
 | สถาปัตยกรรม | ViewModel, StateFlow, Coroutines / Flow, Hilt 2.60 (DI via KSP) |
 | ฐานข้อมูล | Room 2.8 (KSP) พร้อม migration และ schema export, DataStore Preferences, เงินเก็บเป็นสตางค์ (`Long`) |
-| อ่านสลิป | ML Kit Barcode Scanning + Text Recognition (bundled), ExifInterface |
+| อ่านสลิป | ML Kit Barcode Scanning + Text Recognition (bundled), Tesseract4Android 4.9 (`tessdata_fast/tha.traineddata`), ExifInterface |
 | แสดงรูป | Coil 3 |
 | Build | Android Gradle Plugin 9.3 (built-in Kotlin), Gradle 9.5, version catalog |
 | Test | JUnit 4 (unit), AndroidX Test + Compose UI Test (บน emulator), GitHub Actions |
@@ -96,11 +96,11 @@ minSdk 26 (Android 8.0, ทดสอบบน emulator แล้ว) / targetSdk
 
 | APK (release) | ใช้กับ | ขนาด |
 |---|---|---|
-| `app-arm64-v8a-release.apk` | มือถือ Android เกือบทุกรุ่น | ~20 MB |
-| `app-armeabi-v7a-release.apk` | มือถือรุ่นเก่า 32-bit | ~14 MB |
-| `app-x86_64-release.apk` | emulator บนคอม | ~21 MB |
+| `app-arm64-v8a-release.apk` | มือถือ Android เกือบทุกรุ่น | ~28 MB |
+| `app-armeabi-v7a-release.apk` | มือถือรุ่นเก่า 32-bit | ~20 MB |
+| `app-x86_64-release.apk` | emulator บนคอม | ~30 MB |
 
-(เดิม APK เดียวรวมทุก CPU และไม่ย่อโค้ด ขนาด ~80 MB)
+(เดิมก่อนใส่ Tesseract `arm64` ~20 MB และก่อนเปิด R8 + แยก CPU ขนาด ~80 MB)
 
 ### กุญแจ sign แอป release
 ถ้ายังไม่มีไฟล์ `keystore.properties` release จะ sign ด้วยกุญแจ debug (ใช้ทดสอบในเครื่องตัวเองได้)
@@ -126,10 +126,10 @@ keyPassword=<รหัสผ่านที่ตั้ง>
 ## Test
 
 ```powershell
-# unit test 102 ข้อ (รันบนคอม ไม่ต้องใช้ emulator)
+# unit test 117 ข้อ (รันบนคอม ไม่ต้องใช้ emulator)
 .\gradlew.bat :app:testDebugUnitTest
 
-# instrumented test 35 ข้อ (Room, migration, รูปย่อ, เลิกทำการลบ, สำรอง/กู้คืนรวมงบ, Compose UI 10 ข้อ)
+# instrumented test 37 ข้อ (Room, migration, รูปย่อ, เลิกทำการลบ, สำรอง/กู้คืนรวมงบ, Tesseract OCR, Compose UI 11 ข้อ)
 # หมายเหตุ: อย่ารันคำสั่งนี้ตอนมือถือจริงต่ออยู่ (ข้อมูลในแอปจะถูกล้าง) ให้กำหนด ANDROID_SERIAL=emulator-5554
 $env:ANDROID_SERIAL = 'emulator-5554'; .\gradlew.bat :app:connectedDebugAndroidTest
 

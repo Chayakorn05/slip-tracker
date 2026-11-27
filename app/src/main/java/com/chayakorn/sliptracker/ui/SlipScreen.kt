@@ -116,6 +116,7 @@ fun AddSlipScreen(
         onAmountChange = viewModel::onAmountChange,
         onDateChange = viewModel::onDateChange,
         onTimeChange = viewModel::onTimeChange,
+        onReceiverChange = viewModel::onReceiverChange,
         onCategoryClick = viewModel::onCategoryClick,
         onNoteChange = viewModel::onNoteChange,
         onSave = viewModel::onSave,
@@ -132,6 +133,7 @@ fun SlipContent(
     onAmountChange: (String) -> Unit,
     onDateChange: (LocalDate) -> Unit,
     onTimeChange: (Int, Int) -> Unit,
+    onReceiverChange: (String) -> Unit,
     onCategoryClick: (String) -> Unit,
     onNoteChange: (String) -> Unit,
     onSave: () -> Unit,
@@ -186,6 +188,7 @@ fun SlipContent(
                     onAmountChange = onAmountChange,
                     onDateChange = onDateChange,
                     onTimeChange = onTimeChange,
+                    onReceiverChange = onReceiverChange,
                     onCategoryClick = onCategoryClick,
                     onNoteChange = onNoteChange,
                     onSave = onSave,
@@ -208,6 +211,9 @@ private fun AlreadySavedSection(existing: TransactionEntity, buttonLabel: String
             )
             Text("ยอดเงิน: ${AmountInput.formatForDisplay(existing.amountSatang)} บาท")
             Text("เวลาโอน: ${ThaiDateFormat.dateTime(existing.txnTime.toLocalDateTime())}")
+            if (!existing.receiver.isNullOrBlank()) {
+                Text("ผู้รับ: ${existing.receiver}")
+            }
             Text("หมวด: ${existing.category}")
         }
     }
@@ -223,6 +229,7 @@ private fun ConfirmForm(
     onAmountChange: (String) -> Unit,
     onDateChange: (LocalDate) -> Unit,
     onTimeChange: (Int, Int) -> Unit,
+    onReceiverChange: (String) -> Unit,
     onCategoryClick: (String) -> Unit,
     onNoteChange: (String) -> Unit,
     onSave: () -> Unit,
@@ -250,6 +257,8 @@ private fun ConfirmForm(
             onTimeChange = onTimeChange,
             onCategoryClick = onCategoryClick,
             onNoteChange = onNoteChange,
+            receiver = state.receiver,
+            onReceiverChange = onReceiverChange,
         )
 
         // ----- ปุ่ม -----
@@ -274,21 +283,27 @@ private fun ConfirmForm(
             Text(if (showDetails) "ซ่อนข้อมูลที่อ่านได้" else "แสดงข้อมูลที่อ่านได้ (QR / OCR)")
         }
         if (showDetails) {
-            ReadDetails(qrTexts = state.qrTexts, ocrBlocks = state.ocrBlocks)
+            ReadDetails(qrTexts = state.qrTexts, ocrBlocks = state.ocrBlocks, thaiOcrLines = state.thaiOcrLines)
         }
     }
 }
 
-/** ข้อมูลดิบจาก QR และ OCR (ย้ายมาจากขั้นที่ 2–3) */
+/** ข้อมูลดิบจาก QR และ OCR (ML Kit + Tesseract ภาษาไทย) */
 @Composable
-private fun ReadDetails(qrTexts: List<String>, ocrBlocks: List<OcrBlock>) {
+private fun ReadDetails(qrTexts: List<String>, ocrBlocks: List<OcrBlock>, thaiOcrLines: List<String>) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("QR", style = MaterialTheme.typography.titleSmall)
             Text(qrTexts.joinToString("\n").ifEmpty { "ไม่พบ QR" })
-            Text("OCR", style = MaterialTheme.typography.titleSmall)
+            Text("OCR (ML Kit)", style = MaterialTheme.typography.titleSmall)
             Text(
                 text = formatOcrBlocks(ocrBlocks).ifEmpty { "ไม่พบข้อความ" },
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text("OCR ภาษาไทย (Tesseract)", style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = thaiOcrLines.joinToString("\n").ifEmpty { "ไม่พบข้อความ" },
                 fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -321,7 +336,7 @@ private fun ConfirmFormPreview() {
                 slipKey = "qr:preview",
             ),
             onPickClick = {}, onAmountChange = {}, onDateChange = {}, onTimeChange = { _, _ -> },
-            onCategoryClick = {}, onNoteChange = {}, onSave = {}, onSkip = {},
+            onReceiverChange = {}, onCategoryClick = {}, onNoteChange = {}, onSave = {}, onSkip = {},
         )
     }
 }

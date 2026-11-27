@@ -66,9 +66,13 @@ fun TransactionRow(tx: TransactionEntity, onClick: () -> Unit, modifier: Modifie
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (!tx.note.isNullOrBlank()) {
+            val detail = listOfNotNull(
+                tx.receiver?.takeIf { it.isNotBlank() },
+                tx.note?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            if (detail.isNotEmpty()) {
                 Text(
-                    tx.note,
+                    detail,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

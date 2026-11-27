@@ -146,4 +146,46 @@ class TxnTimeResolverTest {
     fun `nothing at all - uses now`() {
         assertEquals(ResolvedTime(now, TimeSource.NOW), TxnTimeResolver.resolve(emptyList(), null, now))
     }
+
+    @Test
+    fun `Thai OCR supplies month for Krungthai slip even when saved months later`() {
+        // ไฟล์ถูกเซฟทีหลัง 3 เดือน (ก.พ. 2027) ถ้าเดาเดือนจากเวลาไฟล์จะได้เดือนผิด
+        // แต่ Tesseract อ่าน "พ.ย." จากสลิปได้ จึงได้ พ.ย. 2026 และที่มาเป็น "วันเวลาบนสลิป" (ไม่ใช่เดาเดือน)
+        val lateFileTime = ImageTime(dt(2027, 2, 15, 10, 0), fromExif = false)
+        val thaiLines = listOf("โอนเงินสำเร็จ", "วันที่ทำรายการ", "20 พ.ย. 2569 - 19:43")
+
+        val result = TxnTimeResolver.resolve(
+            lines = listOf(krungthaiDateLine),
+            imageTime = lateFileTime,
+            now = now,
+            thaiLines = thaiLines,
+        )
+        assertEquals(ResolvedTime(dt(2026, 11, 20, 19, 43), TimeSource.SLIP_TEXT), result)
+    }
+
+    @Test
+    fun `Thai OCR supplies month for K PLUS slip`() {
+        val lateFileTime = ImageTime(dt(2026, 6, 10, 12, 0), fromExif = false)
+        val thaiLines = listOf("1 ม.ค. 69 02:15 น.", "โอนเงินสำเร็จ")
+
+        val result = TxnTimeResolver.resolve(
+            lines = listOf(kplusDateLine),
+            imageTime = lateFileTime,
+            now = now,
+            thaiLines = thaiLines,
+        )
+        assertEquals(ResolvedTime(dt(2026, 1, 1, 2, 15), TimeSource.SLIP_TEXT), result)
+    }
+
+    @Test
+    fun `Thai OCR date works as fallback when Latin OCR misses the date line`() {
+        val thaiLines = listOf("20 พ. ย. 2569 - 19:43")
+        val result = TxnTimeResolver.resolve(
+            lines = listOf(line("50.00")),
+            imageTime = null,
+            now = now,
+            thaiLines = thaiLines,
+        )
+        assertEquals(ResolvedTime(dt(2026, 11, 20, 19, 43), TimeSource.SLIP_TEXT), result)
+    }
 }

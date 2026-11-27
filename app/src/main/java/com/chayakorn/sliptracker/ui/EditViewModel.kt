@@ -28,6 +28,7 @@ data class EditUiState(
 
     val amountText: String = "",
     val dateTime: LocalDateTime = LocalDateTime.now(),
+    val receiver: String = "",
     val category: String? = null,
     val note: String = "",
 
@@ -76,6 +77,7 @@ class EditViewModel @Inject constructor(
                     amountText = if (hasDraft) savedStateHandle[KEY_AMOUNT] ?: "" else AmountInput.formatForInput(tx.amountSatang),
                     dateTime = savedStateHandle.get<String>(KEY_DATE_TIME)?.takeIf { hasDraft }?.let(LocalDateTime::parse)
                         ?: tx.txnTime.toLocalDateTime(),
+                    receiver = if (hasDraft) savedStateHandle[KEY_RECEIVER] ?: "" else tx.receiver.orEmpty(),
                     // "ไม่ระบุ" ไม่มีชิปให้เลือก จึงแปลงเป็น null (ไม่มีชิปไหนถูกเลือก)
                     category = if (hasDraft) savedStateHandle[KEY_CATEGORY] else tx.category.takeIf { it != UNCATEGORIZED },
                     note = if (hasDraft) savedStateHandle[KEY_NOTE] ?: "" else tx.note.orEmpty(),
@@ -88,6 +90,7 @@ class EditViewModel @Inject constructor(
                 savedStateHandle[KEY_HAS_DRAFT] = true
                 savedStateHandle[KEY_AMOUNT] = state.amountText
                 savedStateHandle[KEY_DATE_TIME] = state.dateTime.toString()
+                savedStateHandle[KEY_RECEIVER] = state.receiver
                 savedStateHandle[KEY_CATEGORY] = state.category
                 savedStateHandle[KEY_NOTE] = state.note
             }
@@ -100,6 +103,8 @@ class EditViewModel @Inject constructor(
 
     fun onTimeChange(hour: Int, minute: Int) =
         _uiState.update { it.copy(dateTime = it.dateTime.withHour(hour).withMinute(minute)) }
+
+    fun onReceiverChange(text: String) = _uiState.update { it.copy(receiver = text) }
 
     fun onCategoryClick(category: String) =
         _uiState.update { it.copy(category = if (it.category == category) null else category) }
@@ -117,6 +122,7 @@ class EditViewModel @Inject constructor(
             amountSatang = amount,
             txnTime = state.dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
             category = state.category ?: UNCATEGORIZED,
+            receiver = state.receiver.trim().ifEmpty { null },
             note = state.note.trim().ifEmpty { null },
         )
         runWork(successMessage = "แก้ไขแล้ว: ${AmountInput.formatForDisplay(amount)} บาท") {
@@ -156,6 +162,7 @@ class EditViewModel @Inject constructor(
         private const val KEY_HAS_DRAFT = "draft"
         private const val KEY_AMOUNT = "draft_amount"
         private const val KEY_DATE_TIME = "draft_date_time"
+        private const val KEY_RECEIVER = "draft_receiver"
         private const val KEY_CATEGORY = "draft_category"
         private const val KEY_NOTE = "draft_note"
     }
