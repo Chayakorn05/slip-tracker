@@ -2,7 +2,9 @@ package com.chayakorn.sliptracker.data
 
 import android.net.Uri
 import com.chayakorn.sliptracker.domain.OWN_TRANSFER
+import com.chayakorn.sliptracker.domain.ReceiverCategory
 import com.chayakorn.sliptracker.domain.TimeRange
+import com.chayakorn.sliptracker.domain.UNCATEGORIZED
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 
@@ -125,4 +127,7 @@ class TransactionRepository(
         dao.observeTotalBetween(range.start, range.endExclusive, OWN_TRANSFER)
 
     suspend fun total(range: TimeRange): Long = dao.totalBetween(range.start, range.endExclusive, OWN_TRANSFER)
+
+    /** ประวัติ (ผู้รับ → หมวด) เรียงจากล่าสุดไปเก่าสุด สำหรับจัดหมวดอัตโนมัติ (C4) */
+    suspend fun receiverCategoryHistory(): List<ReceiverCategory> = dao.receiverCategoryHistory(UNCATEGORIZED)
 }

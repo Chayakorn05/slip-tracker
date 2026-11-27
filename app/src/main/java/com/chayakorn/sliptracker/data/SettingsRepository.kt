@@ -6,7 +6,9 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.chayakorn.sliptracker.domain.CategorySuggester
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -67,7 +69,28 @@ class SettingsRepository(context: Context) {
         return applied
     }
 
+    /**
+     * รายชื่อบัญชีของตัวเอง (C4: ใช้เลือกหมวด "โอนเข้าบัญชีตัวเอง" ให้อัตโนมัติ)
+     * เก็บเป็นข้อความคั่นด้วยขึ้นบรรทัดใหม่ใน DataStore (รักษาลำดับที่ผู้ใช้กรอก)
+     */
+    val ownAccountNames: Flow<List<String>> = dataStore.data
+        .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+        .map { prefs -> CategorySuggester.parseOwnAccountNames(prefs[KEY_OWN_ACCOUNT_NAMES].orEmpty()) }
+
+    /** อ่านรายชื่อบัญชีของตัวเอง 1 ครั้ง */
+    suspend fun getOwnAccountNames(): List<String> = ownAccountNames.first()
+
+    /** บันทึกรายชื่อบัญชีของตัวเอง (list ว่าง = ล้างค่า) */
+    suspend fun setOwnAccountNames(names: List<String>) {
+        val cleaned = CategorySuggester.parseOwnAccountNames(names.joinToString("\n"))
+        dataStore.edit { prefs ->
+            if (cleaned.isEmpty()) prefs.remove(KEY_OWN_ACCOUNT_NAMES)
+            else prefs[KEY_OWN_ACCOUNT_NAMES] = cleaned.joinToString("\n")
+        }
+    }
+
     private companion object {
         val KEY_MONTHLY_BUDGET = longPreferencesKey("monthly_budget_satang")
+        val KEY_OWN_ACCOUNT_NAMES = stringPreferencesKey("own_account_names")
     }
 }

@@ -4,12 +4,15 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.sliptracker.data.BackupManager
+import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.domain.AmountInput
+import com.chayakorn.sliptracker.domain.CategorySuggester
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import javax.inject.Inject
@@ -18,16 +21,45 @@ data class DataUiState(
     val isWorking: Boolean = false,
     val message: String? = null,
     val isError: Boolean = false,
+    val ownAccountNamesText: String = "",
+    val ownAccountSaved: Boolean = false,
 )
 
-/** ViewModel ของหน้า "ข้อมูล": ส่งออก CSV, สำรอง, กู้คืน (C1) */
+/** ViewModel ของหน้า "ข้อมูล": ส่งออก CSV, สำรอง, กู้คืน (C1) และตั้งชื่อบัญชีตัวเอง (C4) */
 @HiltViewModel
 class DataViewModel @Inject constructor(
     private val backup: BackupManager,
+    private val settings: SettingsRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DataUiState())
     val uiState: StateFlow<DataUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val saved = settings.getOwnAccountNames()
+            _uiState.update { it.copy(ownAccountNamesText = saved.joinToString("\n")) }
+        }
+    }
+
+    fun onOwnAccountNamesChange(text: String) {
+        _uiState.update { it.copy(ownAccountNamesText = text, ownAccountSaved = false) }
+    }
+
+    fun saveOwnAccountNames() {
+        val names = CategorySuggester.parseOwnAccountNames(_uiState.value.ownAccountNamesText)
+        viewModelScope.launch {
+            settings.setOwnAccountNames(names)
+            _uiState.update {
+                it.copy(
+                    ownAccountNamesText = names.joinToString("\n"),
+                    ownAccountSaved = true,
+                    message = if (names.isEmpty()) "ล้างชื่อบัญชีของตัวเองแล้ว" else "บันทึกชื่อบัญชีของตัวเอง ${names.size} ชื่อแล้ว",
+                    isError = false,
+                )
+            }
+        }
+    }
 
     /** ชื่อไฟล์ที่เสนอในหน้าต่างบันทึก เช่น slip-tracker-2026-11-22.csv (ผู้ใช้แก้ได้) */
     fun suggestedCsvName() = "slip-tracker-${LocalDate.now()}.csv"
@@ -50,14 +82,21 @@ class DataViewModel @Inject constructor(
     /** รันงานไฟล์ แล้วแสดงผลเป็นข้อความ (สำเร็จ/ล้มเหลว) */
     private fun run(progressText: String, work: suspend () -> String) {
         if (_uiState.value.isWorking) return  // กันกดซ้ำระหว่างทำงาน
-        _uiState.value = DataUiState(isWorking = true, message = progressText)
+        _uiState.update { it.copy(isWorking = true, message = progressText, isError = false) }
         viewModelScope.launch {
-            _uiState.value = try {
-                DataUiState(message = work())
+            try {
+                val resultMessage = work()
+                _uiState.update { it.copy(isWorking = false, message = resultMessage, isError = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                DataUiState(message = "ไม่สำเร็จ: ${e.message ?: e.javaClass.simpleName}", isError = true)
+                _uiState.update {
+                    it.copy(
+                        isWorking = false,
+                        message = "ไม่สำเร็จ: ${e.message ?: e.javaClass.simpleName}",
+                        isError = true,
+                    )
+                }
             }
         }
     }

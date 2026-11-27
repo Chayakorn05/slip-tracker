@@ -259,6 +259,7 @@ private fun ConfirmForm(
             onNoteChange = onNoteChange,
             receiver = state.receiver,
             onReceiverChange = onReceiverChange,
+            categorySource = state.categorySource,
         )
 
         // ----- ปุ่ม -----

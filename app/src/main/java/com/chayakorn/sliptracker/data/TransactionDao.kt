@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import com.chayakorn.sliptracker.domain.ReceiverCategory
 import kotlinx.coroutines.flow.Flow
 
 /** ผลรวมของ 1 วัน (จาก GROUP BY) ชื่อ property ต้องตรงกับชื่อคอลัมน์ใน SELECT (AS ...) */
@@ -122,6 +123,19 @@ interface TransactionDao {
     /** ชื่อไฟล์รูปย่อที่ยังมีรายการใช้อยู่ (ใช้เก็บกวาดไฟล์ขยะ B4) */
     @Query("SELECT thumbnailFile FROM transactions WHERE thumbnailFile IS NOT NULL")
     suspend fun thumbnailNames(): List<String>
+
+    /**
+     * ประวัติ (ผู้รับ → หมวด) เรียงจากรายการที่บันทึกล่าสุดไปเก่าสุด (C4: จัดหมวดอัตโนมัติ)
+     * ตัดรายการที่ไม่มีชื่อผู้รับหรือหมวดเป็น "ไม่ระบุ" ทิ้งตั้งแต่ใน SQL
+     */
+    @Query(
+        """
+        SELECT receiver, category FROM transactions
+        WHERE receiver IS NOT NULL AND TRIM(receiver) != '' AND category != :uncategorized
+        ORDER BY createdAt DESC, id DESC
+        """,
+    )
+    suspend fun receiverCategoryHistory(uncategorized: String): List<ReceiverCategory>
 
     /** ทุกรายการ เรียงตามเวลา (ใช้ตอนสำรอง/ส่งออก C1) */
     @Query("SELECT * FROM transactions ORDER BY txnTime")

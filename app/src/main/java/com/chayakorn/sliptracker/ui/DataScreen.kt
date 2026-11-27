@@ -14,6 +14,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,6 +58,26 @@ fun DataScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         ScreenHeader(title = "ข้อมูล", onBack = onBack)
+
+        Section(
+            title = "ชื่อบัญชีของตัวเอง",
+            description = "ใช้จัดหมวด \"โอนเข้าบัญชีตัวเอง\" อัตโนมัติเมื่อผู้รับบนสลิปตรงกับชื่อนี้\n" +
+                "ใส่ได้หลายชื่อ (ขึ้นบรรทัดใหม่หรือคั่นด้วย ,) ไม่ต้องใส่คำนำหน้า",
+        ) {
+            OutlinedTextField(
+                value = state.ownAccountNamesText,
+                onValueChange = viewModel::onOwnAccountNamesChange,
+                label = { Text("เช่น ชยากร ใจดี") },
+                minLines = 1,
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedButton(
+                onClick = viewModel::saveOwnAccountNames,
+                enabled = !state.isWorking,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("บันทึกชื่อบัญชี") }
+        }
 
         Section(
             title = "ส่งออกเป็น CSV",

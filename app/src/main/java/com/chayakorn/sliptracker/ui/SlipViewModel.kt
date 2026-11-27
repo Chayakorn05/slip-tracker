@@ -11,6 +11,8 @@ import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.BatchSummary
 import com.chayakorn.sliptracker.domain.BudgetStatus
+import com.chayakorn.sliptracker.domain.CategorySource
+import com.chayakorn.sliptracker.domain.CategorySuggester
 import com.chayakorn.sliptracker.domain.ImageTime
 import com.chayakorn.sliptracker.domain.OcrBlock
 import com.chayakorn.sliptracker.domain.SlipKey
@@ -70,6 +72,7 @@ data class SlipUiState(
     val timeSource: TimeSource? = null,
     val receiver: String = "",
     val category: String? = null,
+    val categorySource: CategorySource? = null,  // C4: บอกที่มาถ้าแอปเลือกหมวดล่วงหน้าให้
     val note: String = "",
 
     // ผลการอ่านดิบ (แสดงในส่วน "ข้อมูลที่อ่านได้" เพื่อตรวจสอบ)
@@ -101,6 +104,7 @@ private data class SlipDraft(
     val timeSource: TimeSource?,
     val receiver: String,
     val category: String?,
+    val categorySource: CategorySource?,
     val note: String,
 )
 
@@ -220,6 +224,7 @@ class SlipViewModel @Inject constructor(
         savedState[KEY_DRAFT_TIME_SOURCE] = state.timeSource?.name
         savedState[KEY_DRAFT_RECEIVER] = state.receiver
         savedState[KEY_DRAFT_CATEGORY] = state.category
+        savedState[KEY_DRAFT_CATEGORY_SOURCE] = state.categorySource?.name
         savedState[KEY_DRAFT_NOTE] = state.note
     }
 
@@ -247,6 +252,7 @@ class SlipViewModel @Inject constructor(
                 timeSource = savedState.get<String>(KEY_DRAFT_TIME_SOURCE)?.let(TimeSource::valueOf),
                 receiver = savedState[KEY_DRAFT_RECEIVER] ?: "",
                 category = savedState[KEY_DRAFT_CATEGORY],
+                categorySource = savedState.get<String>(KEY_DRAFT_CATEGORY_SOURCE)?.let(CategorySource::valueOf),
                 note = savedState[KEY_DRAFT_NOTE] ?: "",
             )
         }
@@ -305,6 +311,14 @@ class SlipViewModel @Inject constructor(
             val amount = SlipParser.parseAmount(lines)
             val time = TxnTimeResolver.resolve(lines, imageTime.getOrNull(), LocalDateTime.now(), thaiLines)
             val receiver = ThaiSlipParser.parseReceiver(thaiLines)
+            // C4: จัดหมวดอัตโนมัติจากชื่อบัญชีตัวเองและประวัติผู้รับ (ถ้าดึงข้อมูลไม่ได้ก็ข้าม ไม่ให้กระทบการบันทึก)
+            val suggestion = if (draft == null && !receiver.isNullOrBlank()) {
+                val ownNames = attempt { settings.getOwnAccountNames() }.getOrDefault(emptyList())
+                val history = attempt { repository.receiverCategoryHistory() }.getOrDefault(emptyList())
+                CategorySuggester.suggest(receiver, ownNames, history)
+            } else {
+                null
+            }
 
             val errors = listOfNotNull(
                 qr.exceptionOrNull()?.let { "อ่าน QR ไม่สำเร็จ: ${it.message}" },
@@ -324,7 +338,8 @@ class SlipViewModel @Inject constructor(
                     dateTime = draft?.dateTime ?: time.dateTime,
                     timeSource = draft?.timeSource ?: time.source,
                     receiver = draft?.receiver ?: receiver.orEmpty(),
-                    category = draft?.category,
+                    category = if (draft != null) draft.category else suggestion?.category,
+                    categorySource = if (draft != null) draft.categorySource else suggestion?.source,
                     note = draft?.note.orEmpty(),
                     qrTexts = qrTexts,
                     ocrBlocks = blocks,
@@ -352,7 +367,10 @@ class SlipViewModel @Inject constructor(
     fun onReceiverChange(text: String) = _uiState.update { it.copy(receiver = text) }
 
     fun onCategoryClick(category: String) = _uiState.update {
-        it.copy(category = if (it.category == category) null else category)
+        it.copy(
+            category = if (it.category == category) null else category,
+            categorySource = null,  // ผู้ใช้เลือกเองแล้ว ล้างป้าย "เลือกให้จากครั้งก่อน"
+        )
     }
 
     fun onNoteChange(text: String) = _uiState.update { it.copy(note = text) }
@@ -435,6 +453,7 @@ class SlipViewModel @Inject constructor(
         const val KEY_DRAFT_TIME_SOURCE = "draft_time_source"
         const val KEY_DRAFT_RECEIVER = "draft_receiver"
         const val KEY_DRAFT_CATEGORY = "draft_category"
+        const val KEY_DRAFT_CATEGORY_SOURCE = "draft_category_source"
         const val KEY_DRAFT_NOTE = "draft_note"
     }
 }

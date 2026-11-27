@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import com.chayakorn.sliptracker.domain.CategorySource
 import com.chayakorn.sliptracker.domain.TimeSource
 import com.chayakorn.sliptracker.ui.theme.SlipTrackerTheme
 import org.junit.Rule
@@ -157,5 +158,33 @@ class TransactionFormTest {
         composeRule.onNodeWithText("ผู้รับ / ร้านค้า (ไม่บังคับ)").performTextClearance()
         composeRule.onNodeWithText("ผู้รับ / ร้านค้า (ไม่บังคับ)").performTextInput("ร้านกาแฟ")
         composeRule.onNodeWithText("ร้านกาแฟ").assertIsDisplayed()
+    }
+
+    @Test
+    fun displaysCategorySourceWhenAutoSelected() {
+        composeRule.setContent {
+            SlipTrackerTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    TransactionFormFields(
+                        amountText = "50.00",
+                        amountHint = "เดาจากรูป ตรวจสอบให้ถูกต้อง",
+                        dateTime = sampleDateTime,
+                        timeSource = null,
+                        category = "อาหาร",
+                        note = "",
+                        onAmountChange = {},
+                        onDateChange = {},
+                        onTimeChange = { _, _ -> },
+                        onCategoryClick = {},
+                        onNoteChange = {},
+                        receiver = "ร้านข้าวมันไก่ ป้าแดง",
+                        categorySource = CategorySource.PREVIOUS_SLIP,
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("อาหาร").assertIsSelected()
+        composeRule.onNodeWithText("ที่มา: เลือกให้จากครั้งก่อน").assertIsDisplayed()
     }
 }

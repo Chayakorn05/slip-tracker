@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.chayakorn.sliptracker.domain.AmountInput
+import com.chayakorn.sliptracker.domain.CategorySource
 import com.chayakorn.sliptracker.domain.DEFAULT_CATEGORIES
 import com.chayakorn.sliptracker.domain.ThaiDateFormat
 import com.chayakorn.sliptracker.domain.TimeSource
@@ -63,6 +64,7 @@ fun TransactionFormFields(
     modifier: Modifier = Modifier,
     receiver: String = "",
     onReceiverChange: (String) -> Unit = {},
+    categorySource: CategorySource? = null,
 ) {
     // state ของ "ตัว UI" เอง (dialog เปิดอยู่ไหม) เก็บใน Composable ได้ ไม่ต้องย้ายไป ViewModel
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
@@ -137,6 +139,13 @@ fun TransactionFormFields(
                     label = { Text(item) },
                 )
             }
+        }
+        categorySource?.let { source ->
+            Text(
+                text = "ที่มา: ${source.label}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
 
         // ----- หมายเหตุ -----
