@@ -189,8 +189,8 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 
 ### Test
 - **Unit test (รันบนคอม):** 102 ข้อ ใน `app/src/test` → `.\gradlew.bat :app:testDebugUnitTest` (GitHub Actions รันให้ทุก PR)
-- **Instrumented test (รันบน emulator):** 25 ข้อ (DAO 9 + Migration 3 + รูปย่อ/ลบ/เลิกทำ 6 + สำรอง/กู้คืน 7) ใน `app/src/androidTest` → `.\gradlew.bat :app:connectedDebugAndroidTest`
-  (Gradle จะถอนแอปออกแล้วติดตั้งใหม่ ข้อมูลในแอปบน emulator จะหาย)
+- **Instrumented test (รันบน emulator):** 35 ข้อ (DAO 9 + Migration 3 + รูปย่อ/ลบ/เลิกทำ 6 + สำรอง/กู้คืน 7 + Compose UI 10) ใน `app/src/androidTest` → `$env:ANDROID_SERIAL = 'emulator-5554'; .\gradlew.bat :app:connectedDebugAndroidTest`
+  (อย่ารันตอนมือถือจริงต่ออยู่โดยไม่ระบุ `ANDROID_SERIAL` เพราะ Gradle จะถอนแอปแล้วติดตั้งใหม่ ข้อมูลในแอปจะหาย; หรือรันเฉพาะ UI test ด้วย `adb -s emulator-5554 shell am instrument -w -e package com.chayakorn.sliptracker.ui com.chayakorn.sliptracker.test/androidx.test.runner.AndroidJUnitRunner`)
 
 ---
 
@@ -262,6 +262,7 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 | A4 | **ปิด Android Auto Backup** (`allowBackup="false"`): ระบบเคยสำรองฐานข้อมูลและรูปย่อขึ้น Google Drive ได้ ซึ่งขัดกับหลัก "ไม่ส่งข้อมูลออกนอกมือถือ" ตรวจแล้วด้วย `bmgr backupnow` → "Backup is not allowed" |
 | A4 | **เก็บรูปย่อของสลิปในแอป** (ด้านยาว ≤ 1280 px, JPEG ~60 KB) แสดงในหน้าแก้ไข ลบรายการแล้วลบรูปด้วย ทดสอบแล้วว่าลบรูปต้นฉบับในคลังรูปทิ้ง ก็ยังเปิดดูสลิปได้ |
 | C1 | **ส่งออก CSV / สำรอง / กู้คืนเป็นไฟล์** (หน้า "ข้อมูล") ผ่าน Storage Access Framework ไฟล์สำรองเป็น .zip (manifest + `transactions.csv` + รูปย่อ) กู้คืนแบบรวม ข้ามรายการซ้ำ กัน Zip Slip ทดสอบแล้ว: ล้างข้อมูลแอป → กู้คืน → ได้รายการและรูปย่อคืนครบ |
+| D2 | **Compose UI test (10 ข้อ):** เพิ่ม `ui-test-junit4` (ใช้ `v2.createComposeRule` ของ Compose BOM 2026.11.01) และ `ui-test-manifest` ทดสอบส่วนวาดล้วน 3 จุดบน emulator: `HomeContentTest` (4 ข้อ: ยอดวันนี้ พ.ศ., การ์ดงบ+เกินงบ+TalkBack, โอนเข้าบัญชีตัวเอง, กดปุ่ม/แถว), `BudgetDialogTest` (3 ข้อ: ค่าผิดปุ่มปิด, ค่าถูกคืนสตางค์, ลบงบ), `TransactionFormTest` (3 ข้อ: วันที่ พ.ศ.+ที่มาเวลา, เลือก/ยกเลิกชิปหมวด, ตรวจยอดเงิน) ผ่านครบ 35/35 |
 | D3 | **แสดงปีเป็น พ.ศ. (`ThaiDateFormat`):** รวมตัวจัดรูปแบบวันเวลาฝั่ง UI ไว้ที่ `domain/ThaiDateFormat.kt` (บวก 543 เอง + ชื่อเดือนไทยคงที่ ทำงานเหมือนกันตั้งแต่ Android 8 ถึง unit test) แสดง พ.ศ. ที่หน้าแรก (`27/11/2569`), หน้าสรุปเดือน (`พฤศจิกายน 2569`), หน้ายืนยัน, หน้าแก้ไข และข้อความเตือนงบ / ฐานข้อมูล, CSV ส่งออก และไฟล์สำรองยังเก็บเป็น ค.ศ. ตามมาตรฐานสากล |
 | C6.1 | **เก็บงบรายเดือนในไฟล์สำรอง .zip:** เพิ่ม `BackupCodec.encodeManifest` / `decodeManifest` ใส่ `monthlyBudgetSatang=...` ใน `slip-tracker-backup.txt` ตอนกู้คืนใช้ `SettingsRepository.setMonthlyBudgetIfUnset` กู้งบเฉพาะเมื่อเครื่องยังไม่ได้ตั้ง (ไม่ทับงบเดิม) รองรับไฟล์สำรองเก่าที่ไม่มีบรรทัดนี้ และแสดงในข้อความผลกู้คืนว่ากู้งบคืนหรือคงงบเดิมไว้ |
 | โอนเข้าบัญชีตัวเอง | **ไม่นับเงินโอนเข้าบัญชีตัวเองเป็นรายจ่าย** (ไอเดียจากคำถามในโพสต์ของแอปอื่น): เพิ่มหมวด `โอนเข้าบัญชีตัวเอง` (`OWN_TRANSFER`) ต่อท้ายหมวดเริ่มต้น รายการหมวดนี้ยังบันทึกและกันซ้ำตามปกติ แต่ไม่นับในยอดวันนี้ ยอดเดือน กราฟ % ของหมวด และงบ แสดงแยกเป็นบรรทัด "ไม่นับ..." ใช้หมวดแทนคอลัมน์ใหม่ จึง**ไม่ต้องทำ migration** / SQL รับชื่อหมวดที่ไม่นับเป็นพารามิเตอร์ (`:excludedCategory`) / หัวข้อรายวันคำนวณจากรายการ วันที่มีแต่ยอดโอนจึงยังแสดง / บันทึกแต่สลิปโอนจะไม่ขึ้นเตือนงบ |

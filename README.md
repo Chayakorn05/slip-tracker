@@ -128,8 +128,12 @@ keyPassword=<รหัสผ่านที่ตั้ง>
 # unit test 102 ข้อ (รันบนคอม ไม่ต้องใช้ emulator)
 .\gradlew.bat :app:testDebugUnitTest
 
-# instrumented test 25 ข้อ (Room, migration, รูปย่อ, เลิกทำการลบ, สำรอง/กู้คืนรวมงบ) (ต้องเปิด emulator/มือถือไว้ และข้อมูลในแอปจะถูกล้าง)
-.\gradlew.bat :app:connectedDebugAndroidTest
+# instrumented test 35 ข้อ (Room, migration, รูปย่อ, เลิกทำการลบ, สำรอง/กู้คืนรวมงบ, Compose UI 10 ข้อ)
+# หมายเหตุ: อย่ารันคำสั่งนี้ตอนมือถือจริงต่ออยู่ (ข้อมูลในแอปจะถูกล้าง) ให้กำหนด ANDROID_SERIAL=emulator-5554
+$env:ANDROID_SERIAL = 'emulator-5554'; .\gradlew.bat :app:connectedDebugAndroidTest
+
+# หรือรันเฉพาะ Compose UI test ผ่าน adb บน emulator
+adb -s emulator-5554 shell am instrument -w -e package com.chayakorn.sliptracker.ui com.chayakorn.sliptracker.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 GitHub Actions รัน unit test และ build release ให้อัตโนมัติทุกครั้งที่ push เข้า `main` และทุก Pull Request
