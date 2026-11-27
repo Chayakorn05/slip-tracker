@@ -19,6 +19,7 @@ import com.chayakorn.sliptracker.domain.TimeRange
 import com.chayakorn.sliptracker.domain.TimeSource
 import com.chayakorn.sliptracker.domain.TxnTimeResolver
 import com.chayakorn.sliptracker.domain.UNCATEGORIZED
+import com.chayakorn.sliptracker.domain.isSpending
 import com.chayakorn.sliptracker.ml.ImageTimeReader
 import com.chayakorn.sliptracker.ml.QrReader
 import com.chayakorn.sliptracker.ml.TextReader
@@ -126,7 +127,7 @@ class SlipViewModel(
     private var currentIndex = 0
     private var summary = BatchSummary()
 
-    /** เดือนของสลิปที่บันทึกในชุดนี้ ไว้เช็กงบตอนจบ (C6) */
+    /** เดือนของสลิปรายจ่ายที่บันทึกในชุดนี้ ไว้เช็กงบตอนจบ (C6) */
     private var savedMonths: Set<YearMonth> = emptySet()
 
     /** ฟอร์มที่กู้คืนมา รอเติมกลับหลังอ่านสลิปใบปัจจุบันเสร็จ (null = ไม่มี) */
@@ -372,7 +373,8 @@ class SlipViewModel(
                 // ส่งรูปสลิปไปด้วย Repository จะทำรูปย่อเก็บไว้ในแอป (A4)
                 when (repository.add(entity, sourceImage = state.imageUri)) {
                     is TransactionRepository.AddResult.Added -> {
-                        savedMonths = savedMonths + YearMonth.from(dateTime)
+                        // โอนเข้าบัญชีตัวเองไม่กระทบงบ จึงไม่ต้องเช็กงบของเดือนนั้นเพราะสลิปใบนี้
+                        if (isSpending(entity.category)) savedMonths = savedMonths + YearMonth.from(dateTime)
                         summary.withSaved(amount)
                     }
                     TransactionRepository.AddResult.Duplicate -> summary.withDuplicate()

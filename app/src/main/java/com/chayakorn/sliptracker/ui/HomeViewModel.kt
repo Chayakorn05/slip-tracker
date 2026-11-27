@@ -7,6 +7,7 @@ import com.chayakorn.sliptracker.SlipTrackerApp
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.domain.BudgetStatus
 import com.chayakorn.sliptracker.domain.TimeRange
+import com.chayakorn.sliptracker.domain.isSpending
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -22,13 +23,22 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 
-/** ข้อมูลของหน้าแรก: รายการของวันนี้ */
+/** ข้อมูลของหน้าแรก: รายการของวันนี้ (ทุกหมวด รวมโอนเข้าบัญชีตัวเอง) */
 data class TodayUiState(
     val date: LocalDate,
     val items: List<TransactionEntity>,
 ) {
-    /** sumOf = รวมค่าของทุกตัวใน list (เหมือน Sum ใน LINQ) */
-    val totalSatang: Long get() = items.sumOf { it.amountSatang }
+    /** partition = แบ่ง list เป็น 2 ก้อนตามเงื่อนไข (ก้อนที่ตรง, ก้อนที่ไม่ตรง) */
+    private val split = items.partition { isSpending(it.category) }
+
+    /** ยอดใช้จ่ายวันนี้ ไม่นับโอนเข้าบัญชีตัวเอง (sumOf = Sum ใน LINQ) */
+    val totalSatang: Long get() = split.first.sumOf { it.amountSatang }
+
+    /** จำนวนรายการที่นับเป็นรายจ่าย */
+    val spendingCount: Int get() = split.first.size
+
+    /** ยอดโอนเข้าบัญชีตัวเองวันนี้ (แสดงแยก ไม่รวมในยอดใช้จ่าย) */
+    val ownTransferSatang: Long get() = split.second.sumOf { it.amountSatang }
 }
 
 /**

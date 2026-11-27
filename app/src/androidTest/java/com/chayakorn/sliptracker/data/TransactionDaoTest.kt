@@ -1,6 +1,7 @@
 package com.chayakorn.sliptracker.data
 
 import androidx.room.Room
+import com.chayakorn.sliptracker.domain.OWN_TRANSFER
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.flow.first
@@ -120,7 +121,7 @@ class TransactionDaoTest {
         dao.insert(tx("qr:2", 125000L, at(2026, 11, 21, 23, 59)))
         dao.insert(tx("qr:3", 5000L, at(2026, 11, 20, 0, 1)))
 
-        val totals = dao.observeDailyTotals(at(2026, 11, 1, 0, 0), at(2026, 12, 1, 0, 0)).first()
+        val totals = dao.observeDailyTotals(at(2026, 11, 1, 0, 0), at(2026, 12, 1, 0, 0), OWN_TRANSFER).first()
         assertEquals(
             listOf(
                 DailyTotal(day = "2026-11-21", totalSatang = 129500L, count = 2),
@@ -149,15 +150,40 @@ class TransactionDaoTest {
     /** ยอดรวมของช่วงเวลา (งบ C6): ช่วงว่างต้องได้ 0 ไม่ใช่ NULL และนับแบบ [start, end) */
     @Test
     fun totalBetweenSumsRangeAndIsZeroWhenEmpty() = runBlocking<Unit> {
-        assertEquals(0L, dao.totalBetween(0, 10_000))
-        assertEquals(0L, dao.observeTotalBetween(0, 10_000).first())
+        assertEquals(0L, dao.totalBetween(0, 10_000, OWN_TRANSFER))
+        assertEquals(0L, dao.observeTotalBetween(0, 10_000, OWN_TRANSFER).first())
 
         dao.insert(tx("qr:before", 100L, 999))
         dao.insert(tx("qr:start", 5000L, 1_000))   // ตรงจุดเริ่ม: นับ
         dao.insert(tx("qr:mid", 2550L, 1_500))
         dao.insert(tx("qr:end", 700L, 2_000))      // ตรงจุดจบ: ไม่นับ
 
-        assertEquals(7550L, dao.totalBetween(1_000, 2_000))
-        assertEquals(7550L, dao.observeTotalBetween(1_000, 2_000).first())
+        assertEquals(7550L, dao.totalBetween(1_000, 2_000, OWN_TRANSFER))
+        assertEquals(7550L, dao.observeTotalBetween(1_000, 2_000, OWN_TRANSFER).first())
+    }
+
+    /** โอนเข้าบัญชีตัวเองไม่นับในยอดรวมและยอดรายวัน แต่ยังอยู่ในยอดแยกหมวด (เพื่อแสดงแยก) */
+    @Test
+    fun ownTransfersAreExcludedFromSpendingTotals() = runBlocking<Unit> {
+        dao.insert(tx("qr:food", 4500L, at(2026, 11, 21, 12, 0)).copy(category = "อาหาร"))
+        dao.insert(tx("qr:save", 500000L, at(2026, 11, 21, 18, 0)).copy(category = OWN_TRANSFER))
+        dao.insert(tx("qr:save2", 100000L, at(2026, 11, 22, 9, 0)).copy(category = OWN_TRANSFER))
+        val start = at(2026, 11, 1, 0, 0)
+        val end = at(2026, 12, 1, 0, 0)
+
+        assertEquals(4500L, dao.totalBetween(start, end, OWN_TRANSFER))
+        assertEquals(4500L, dao.observeTotalBetween(start, end, OWN_TRANSFER).first())
+        // วันที่ 22 มีแต่โอนเข้าบัญชีตัวเอง จึงไม่มีในยอดรายวันเลย
+        assertEquals(
+            listOf(DailyTotal(day = "2026-11-21", totalSatang = 4500L, count = 1)),
+            dao.observeDailyTotals(start, end, OWN_TRANSFER).first(),
+        )
+        assertEquals(
+            listOf(
+                CategoryTotal(category = OWN_TRANSFER, totalSatang = 600000L, count = 2),
+                CategoryTotal(category = "อาหาร", totalSatang = 4500L, count = 1),
+            ),
+            dao.observeCategoryTotals(start, end).first(),
+        )
     }
 }

@@ -1,6 +1,7 @@
 package com.chayakorn.sliptracker.data
 
 import android.net.Uri
+import com.chayakorn.sliptracker.domain.OWN_TRANSFER
 import com.chayakorn.sliptracker.domain.TimeRange
 import kotlinx.coroutines.flow.Flow
 import java.io.File
@@ -112,14 +113,16 @@ class TransactionRepository(
     fun observeRange(range: TimeRange): Flow<List<TransactionEntity>> =
         dao.observeBetween(range.start, range.endExclusive)
 
+    /** ยอดใช้จ่ายรายวัน (ไม่นับโอนเข้าบัญชีตัวเอง) */
     fun observeDailyTotals(range: TimeRange): Flow<List<DailyTotal>> =
-        dao.observeDailyTotals(range.start, range.endExclusive)
+        dao.observeDailyTotals(range.start, range.endExclusive, OWN_TRANSFER)
 
     fun observeCategoryTotals(range: TimeRange): Flow<List<CategoryTotal>> =
         dao.observeCategoryTotals(range.start, range.endExclusive)
 
-    /** ยอดรวมในช่วงเวลา (งบประมาณ C6) */
-    fun observeTotal(range: TimeRange): Flow<Long> = dao.observeTotalBetween(range.start, range.endExclusive)
+    /** ยอดใช้จ่ายรวมในช่วงเวลา ไม่นับโอนเข้าบัญชีตัวเอง (งบประมาณ C6) */
+    fun observeTotal(range: TimeRange): Flow<Long> =
+        dao.observeTotalBetween(range.start, range.endExclusive, OWN_TRANSFER)
 
-    suspend fun total(range: TimeRange): Long = dao.totalBetween(range.start, range.endExclusive)
+    suspend fun total(range: TimeRange): Long = dao.totalBetween(range.start, range.endExclusive, OWN_TRANSFER)
 }
