@@ -10,6 +10,7 @@ import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.domain.BudgetStatus
 import com.chayakorn.sliptracker.domain.ChartMath
 import com.chayakorn.sliptracker.domain.TimeRange
+import com.chayakorn.sliptracker.domain.isSpending
 import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,13 +26,32 @@ import java.time.ZoneId
 
 data class MonthUiState(
     val month: YearMonth,
-    val dailyTotals: List<DailyTotal>,        // จาก SQL GROUP BY วัน
-    val categoryTotals: List<CategoryTotal>,  // จาก SQL GROUP BY หมวด
+    val dailyTotals: List<DailyTotal>,        // จาก SQL GROUP BY วัน (เฉพาะรายจ่าย ใช้กับกราฟ)
+    val categoryTotals: List<CategoryTotal>,  // จาก SQL GROUP BY หมวด (ทุกหมวด รวมโอนเข้าบัญชีตัวเอง)
     val items: List<TransactionEntity>,       // ทุกรายการของเดือน (ไว้แสดงใต้หัวข้อแต่ละวัน)
     val budgetSatang: Long? = null,           // งบต่อเดือน (C6) null = ยังไม่ได้ตั้ง
 ) {
-    val totalSatang: Long get() = categoryTotals.sumOf { it.totalSatang }
-    val count: Int get() = categoryTotals.sumOf { it.count }
+    /** หมวดที่นับเป็นรายจ่าย (เรียงมากไปน้อยจาก SQL อยู่แล้ว) */
+    val spendingCategories: List<CategoryTotal> get() = categoryTotals.filter { isSpending(it.category) }
+
+    /** ยอดโอนเข้าบัญชีตัวเองของเดือน null = ไม่มี (แสดงแยก ไม่รวมในยอดใช้จ่าย) */
+    val ownTransfer: CategoryTotal? get() = categoryTotals.firstOrNull { !isSpending(it.category) }
+
+    /** ยอดใช้จ่ายของเดือน ไม่นับโอนเข้าบัญชีตัวเอง */
+    val totalSatang: Long get() = spendingCategories.sumOf { it.totalSatang }
+    val count: Int get() = spendingCategories.sumOf { it.count }
+
+    /**
+     * หัวข้อของแต่ละวันในรายการ: ทุกวันที่มีรายการ (รวมวันที่มีแต่โอนเข้าบัญชีตัวเอง)
+     * จำนวน = ทุกรายการของวัน, ยอด = เฉพาะรายจ่าย ใหม่สุดอยู่บน
+     * (ไม่ใช้ dailyTotals จาก SQL เพราะตัวนั้นตัดวันที่มีแต่โอนเข้าบัญชีตัวเองทิ้งไป)
+     */
+    val dayGroups: List<DailyTotal>
+        get() = itemsByDay
+            .map { (day, list) ->
+                DailyTotal(day, list.filter { isSpending(it.category) }.sumOf { it.amountSatang }, list.size)
+            }
+            .sortedByDescending { it.day }
 
     /** สถานะงบของเดือนนี้ null = ยังไม่ได้ตั้งงบ */
     val budget: BudgetStatus? get() = BudgetStatus.of(totalSatang, budgetSatang)

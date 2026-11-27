@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.domain.AmountInput
+import com.chayakorn.sliptracker.domain.isSpending
 import java.time.format.DateTimeFormatter
 
 private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
@@ -55,8 +56,16 @@ fun TransactionRow(tx: TransactionEntity, onClick: () -> Unit, modifier: Modifie
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val spending = isSpending(tx.category)
         Column(modifier = Modifier.weight(1f)) {
             Text(tx.category, style = MaterialTheme.typography.bodyLarge)
+            if (!spending) {
+                Text(
+                    "ไม่นับเป็นรายจ่าย",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (!tx.note.isNullOrBlank()) {
                 Text(
                     tx.note,
@@ -68,7 +77,9 @@ fun TransactionRow(tx: TransactionEntity, onClick: () -> Unit, modifier: Modifie
         Text(
             text = AmountInput.formatForDisplay(tx.amountSatang),
             style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.SemiBold,
+            // ยอดที่ไม่นับเป็นรายจ่ายใช้ตัวบางสีจาง ให้ต่างจากรายจ่ายจริง (มีข้อความกำกับด้วย ไม่ใช้สีอย่างเดียว)
+            fontWeight = if (spending) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (spending) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.End,
         )
     }

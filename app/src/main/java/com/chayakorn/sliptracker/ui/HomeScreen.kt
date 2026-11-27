@@ -154,9 +154,15 @@ private fun TodayTotalCard(today: TodayUiState?) {
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "${today?.items?.size ?: 0} รายการ",
+                text = "${today?.spendingCount ?: 0} รายการ",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            if (today != null && today.ownTransferSatang > 0) {
+                Text(
+                    text = "ไม่นับโอนเข้าบัญชีตัวเอง ${AmountInput.formatForDisplay(today.ownTransferSatang)} บาท",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
     }
 }

@@ -90,7 +90,7 @@ fun MonthScreen(
             item { MonthTotalCard(totalSatang = current.totalSatang, count = current.count) }
             item { BudgetSection(current, onEditClick = { showBudgetDialog = true }) }
 
-            if (current.count == 0) {
+            if (current.items.isEmpty()) {
                 item {
                     Text(
                         "เดือนนี้ยังไม่มีรายการ",
@@ -115,11 +115,12 @@ fun MonthScreen(
             }
 
             item { SectionTitle("แยกตามหมวด") }
-            items(current.categoryTotals, key = { "cat-${it.category}" }) { CategoryRow(it, current.totalSatang) }
+            items(current.spendingCategories, key = { "cat-${it.category}" }) { CategoryRow(it, current.totalSatang) }
+            current.ownTransfer?.let { transfer -> item(key = "own-transfer") { OwnTransferRow(transfer) } }
 
             item { SectionTitle("แยกรายวัน") }
             val itemsByDay = current.itemsByDay
-            current.dailyTotals.forEach { day ->
+            current.dayGroups.forEach { day ->
                 item(key = "day-${day.day}") { DayHeader(day) }
                 items(itemsByDay[day.day].orEmpty(), key = { it.id }) { tx ->
                     TransactionRow(tx, onClick = { onTransactionClick(tx.id) })
@@ -210,7 +211,28 @@ private fun CategoryRow(item: CategoryTotal, monthTotalSatang: Long) {
     }
 }
 
-/** หัวข้อของแต่ละวัน: วันที่ + จำนวน + ยอดรวมของวัน (จาก SQL GROUP BY) */
+/**
+ * โอนเข้าบัญชีตัวเอง: แสดงต่อท้ายหมวด แต่ไม่มีแท่งและ % เพราะไม่ได้เป็นส่วนหนึ่งของยอดใช้จ่าย
+ */
+@Composable
+private fun OwnTransferRow(item: CategoryTotal) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${item.category} (${item.count})", modifier = Modifier.weight(1f))
+            Text(AmountInput.formatForDisplay(item.totalSatang), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(
+            "ไม่นับในยอดใช้จ่าย กราฟ และงบ",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** หัวข้อของแต่ละวัน: วันที่ + จำนวนรายการ + ยอดใช้จ่ายของวัน */
 @Composable
 private fun DayHeader(day: DailyTotal) {
     val label = runCatching { LocalDate.parse(day.day).format(DAY_FORMAT) }.getOrDefault(day.day)

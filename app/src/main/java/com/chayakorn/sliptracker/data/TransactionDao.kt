@@ -79,12 +79,12 @@ interface TransactionDao {
                SUM(amountSatang) AS totalSatang,
                COUNT(*) AS count
         FROM transactions
-        WHERE txnTime >= :start AND txnTime < :end
+        WHERE txnTime >= :start AND txnTime < :end AND category != :excludedCategory
         GROUP BY day
         ORDER BY day DESC
         """,
     )
-    fun observeDailyTotals(start: Long, end: Long): Flow<List<DailyTotal>>
+    fun observeDailyTotals(start: Long, end: Long, excludedCategory: String): Flow<List<DailyTotal>>
 
     /** ยอดรวมแยกตามหมวดในช่วงเวลา (มากสุดอยู่บน) */
     @Query(
@@ -99,14 +99,25 @@ interface TransactionDao {
     fun observeCategoryTotals(start: Long, end: Long): Flow<List<CategoryTotal>>
 
     /**
-     * ยอดรวมทั้งหมดในช่วงเวลา (งบประมาณ C6)
+     * ยอดรวมในช่วงเวลา ไม่นับหมวด excludedCategory (งบประมาณ C6)
      * COALESCE(x, 0) = ถ้า x เป็น NULL ให้ใช้ 0 แทน (SUM ของ 0 แถวได้ NULL ไม่ใช่ 0)
+     * :excludedCategory = ส่งเป็นพารามิเตอร์ ไม่เขียนชื่อหมวดภาษาไทยลงใน SQL ตรง ๆ
      */
-    @Query("SELECT COALESCE(SUM(amountSatang), 0) FROM transactions WHERE txnTime >= :start AND txnTime < :end")
-    fun observeTotalBetween(start: Long, end: Long): Flow<Long>
+    @Query(
+        """
+        SELECT COALESCE(SUM(amountSatang), 0) FROM transactions
+        WHERE txnTime >= :start AND txnTime < :end AND category != :excludedCategory
+        """,
+    )
+    fun observeTotalBetween(start: Long, end: Long, excludedCategory: String): Flow<Long>
 
-    @Query("SELECT COALESCE(SUM(amountSatang), 0) FROM transactions WHERE txnTime >= :start AND txnTime < :end")
-    suspend fun totalBetween(start: Long, end: Long): Long
+    @Query(
+        """
+        SELECT COALESCE(SUM(amountSatang), 0) FROM transactions
+        WHERE txnTime >= :start AND txnTime < :end AND category != :excludedCategory
+        """,
+    )
+    suspend fun totalBetween(start: Long, end: Long, excludedCategory: String): Long
 
     /** ชื่อไฟล์รูปย่อที่ยังมีรายการใช้อยู่ (ใช้เก็บกวาดไฟล์ขยะ B4) */
     @Query("SELECT thumbnailFile FROM transactions WHERE thumbnailFile IS NOT NULL")
