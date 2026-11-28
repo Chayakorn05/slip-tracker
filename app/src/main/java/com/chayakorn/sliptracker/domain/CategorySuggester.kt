@@ -3,6 +3,7 @@ package com.chayakorn.sliptracker.domain
 /** แหล่งที่มาของหมวดที่แอปเลือกไว้ให้ล่วงหน้าในหน้ายืนยัน (C4) */
 enum class CategorySource(val label: String) {
     OWN_ACCOUNT("ตรงกับชื่อบัญชีตัวเอง"),
+    OWN_ACCOUNT_NUMBER("ตรงกับเลขบัญชีตัวเอง"),
     PREVIOUS_SLIP("เลือกให้จากครั้งก่อน"),
 }
 

@@ -361,4 +361,54 @@ class ThaiSlipParserTest {
         )
         assertNull(ThaiSlipParser.findReceiverLabelIndex(kplus))
     }
+
+    @Test
+    fun `extracts TrueMoney wallet-to-wallet receiver after arrow line with quote`() {
+        val trueMoneyWithQuote = listOf(
+            "ทรูมันนี่",
+            "9 99.99",
+            "ผู้โอน  สมนึก ใจร้าย+***",
+            "บัญชีทรูมันนี่ 99*-**-99",
+            "จากผู้ส่ง",
+            "<<<",
+            "ผู้รับ ”สมชาย ใจดี",
+            "บัญชีทรูมันนี่ 99*-***-99",
+            "วันที่ทำรายการ  20 พ.ย. 69 19:43:00",
+        )
+        assertEquals(6, ThaiSlipParser.findReceiverLineIndex(trueMoneyWithQuote))
+        assertEquals("สมชาย ใจดี", ThaiSlipParser.parseReceiver(trueMoneyWithQuote))
+    }
+
+    @Test
+    fun `extracts TrueMoney receiver after arrow line with two or more spaces`() {
+        val trueMoneyWithSpaces = listOf(
+            "ทรูมันนี่",
+            "50.00",
+            "ผู้โอน  สมนึก ใจร้าย+***",
+            "บัญชีทรูมันนี่ 99*-**-99",
+            "จากผู้ส่ง",
+            "<<<",
+            "ไปยัง   สมชาย ใจดี",
+            "บัญชีทรูมันนี่ 99*-***-99",
+            "วันที่ทำรายการ  20 พ.ย. 69 19:43:00",
+        )
+        assertEquals(6, ThaiSlipParser.findReceiverLineIndex(trueMoneyWithSpaces))
+        assertEquals("สมชาย ใจดี", ThaiSlipParser.parseReceiver(trueMoneyWithSpaces))
+    }
+
+    @Test
+    fun `TrueMoney never returns sender with trailing asterisks when receiver is missing after arrow`() {
+        val trueMoneyMissingReceiver = listOf(
+            "ทรูมันนี่",
+            "9 99.99",
+            "ผู้โอน  สมนึก ใจร้าย+***",
+            "บัญชีทรูมันนี่ 99*-**-99",
+            "จากผู้ส่ง",
+            "<<<",
+            "บัญชีทรูมันนี่ 99*-***-99",
+            "วันที่ทำรายการ  20 พ.ย. 69 19:43:00",
+        )
+        assertNull(ThaiSlipParser.findReceiverLineIndex(trueMoneyMissingReceiver))
+        assertNull(ThaiSlipParser.parseReceiver(trueMoneyMissingReceiver))
+    }
 }

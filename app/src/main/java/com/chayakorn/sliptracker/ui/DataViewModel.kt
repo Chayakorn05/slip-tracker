@@ -7,6 +7,7 @@ import com.chayakorn.sliptracker.data.BackupManager
 import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.CategorySuggester
+import com.chayakorn.sliptracker.domain.OwnAccountMatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +24,8 @@ data class DataUiState(
     val isError: Boolean = false,
     val ownAccountNamesText: String = "",
     val ownAccountSaved: Boolean = false,
+    val ownAccountNumbersText: String = "",
+    val ownAccountNumbersSaved: Boolean = false,
 )
 
 /** ViewModel ของหน้า "ข้อมูล": ส่งออก CSV, สำรอง, กู้คืน (C1) และตั้งชื่อบัญชีตัวเอง (C4) */
@@ -37,8 +40,14 @@ class DataViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val saved = settings.getOwnAccountNames()
-            _uiState.update { it.copy(ownAccountNamesText = saved.joinToString("\n")) }
+            val savedNames = settings.getOwnAccountNames()
+            val savedNumbers = settings.getOwnAccountNumbers()
+            _uiState.update {
+                it.copy(
+                    ownAccountNamesText = savedNames.joinToString("\n"),
+                    ownAccountNumbersText = savedNumbers.joinToString("\n"),
+                )
+            }
         }
     }
 
@@ -55,6 +64,25 @@ class DataViewModel @Inject constructor(
                     ownAccountNamesText = names.joinToString("\n"),
                     ownAccountSaved = true,
                     message = if (names.isEmpty()) "ล้างชื่อบัญชีของตัวเองแล้ว" else "บันทึกชื่อบัญชีของตัวเอง ${names.size} ชื่อแล้ว",
+                    isError = false,
+                )
+            }
+        }
+    }
+
+    fun onOwnAccountNumbersChange(text: String) {
+        _uiState.update { it.copy(ownAccountNumbersText = text, ownAccountNumbersSaved = false) }
+    }
+
+    fun saveOwnAccountNumbers() {
+        val numbers = OwnAccountMatcher.parseOwnAccountNumbers(_uiState.value.ownAccountNumbersText)
+        viewModelScope.launch {
+            settings.setOwnAccountNumbers(numbers)
+            _uiState.update {
+                it.copy(
+                    ownAccountNumbersText = numbers.joinToString("\n"),
+                    ownAccountNumbersSaved = true,
+                    message = if (numbers.isEmpty()) "ล้างเลขบัญชีของตัวเองแล้ว" else "บันทึกเลขบัญชีของตัวเอง ${numbers.size} เลขแล้ว",
                     isError = false,
                 )
             }

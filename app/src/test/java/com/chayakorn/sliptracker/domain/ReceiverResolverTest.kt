@@ -361,4 +361,34 @@ class ReceiverResolverTest {
             ReceiverResolver.resolve(thaiWithoutLabel, mlkitLines),
         )
     }
+
+    /**
+     * สลิป TrueMoney จริง: หาผู้รับจากบรรทัดลูกศร "<<<" ได้แล้ว แต่ท้ายสลิปมีที่อยู่ภาษาอังกฤษ
+     * ("Chang Wat Phayao,") ที่ ML Kit มั่นใจสูง ต้องไม่ถูกเอามาแทนชื่อไทย
+     */
+    @Test
+    fun `TrueMoney arrow layout keeps the Thai receiver over an English address line`() {
+        val thai = listOf(
+            line("9 99.99 บาท", top = 100),
+            line("ชื่อ   สมหญิง ใ***", top = 160),
+            line("บัญชีวอลเล็ท 09*-***-12", top = 210),
+            line("จากวอลเล็ท", top = 260),
+            line("<<<", top = 300),
+            line("ไปยัง ”สมชาย ใจดี", top = 350),
+            line("บัญชีวอลเล็ท 08*-***-34", top = 400),
+        )
+        val mlkit = listOf(
+            line("Chang Wat Phayao,", top = 900, confidence = 0.92f),
+        )
+        val choice = ReceiverResolver.resolve(thai, mlkit)
+        assertEquals("สมชาย ใจดี", choice?.text)
+        assertEquals(ReceiverResolver.Source.THAI, choice?.source)
+    }
+
+    @Test
+    fun `address lines are never English receiver candidates`() {
+        val thai = listOf(line("โอนเงินสำเร็จ", top = 100))
+        val mlkit = listOf(line("Amphoe Mueang Chang Wat Phayao", top = 900, confidence = 0.95f))
+        assertNull(ReceiverResolver.resolve(thai, mlkit))
+    }
 }
