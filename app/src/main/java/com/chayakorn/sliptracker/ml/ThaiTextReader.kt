@@ -36,6 +36,9 @@ data class ThaiOcrOptions(
     val contrast: Float = 1f, // 1f = ไม่ปรับ contrast
     val binarize: Boolean = true,
     val pageSegMode: Int = TessBaseAPI.PageSegMode.PSM_AUTO,
+    // F1: อ่านบรรทัดชื่อผู้รับซ้ำแบบตัดเฉพาะบรรทัด + ขยาย 3 เท่า (ใช้เฉพาะสลิปที่ไม่มีป้าย "ไปยัง" ดู ThaiSlipParser.shouldRereadReceiverLine)
+    // วัดกับคำตอบจริง 142 ใบ: ชื่อผู้รับถูก/ใกล้เคียง 74 → 84 ใบ (K PLUS 16 → 27) ใช้เวลาเพิ่มราว 0.1 วินาทีต่อใบ
+    val rereadReceiverLine: Boolean = true,
 )
 
 /**
@@ -132,6 +135,39 @@ object ThaiTextReader {
         options: ThaiOcrOptions = ThaiOcrOptions(),
     ): List<String> = readLines(context, uri, options).map { it.text }
 
+    /**
+     * อ่านซ้ำเฉพาะกรอบ [box] (พิกัดพิกเซลของรูปต้นฉบับหลังหมุน EXIF) แบบบรรทัดเดียว (`PSM_SINGLE_LINE`)
+     * เพื่อลดปัญหา Tesseract อ่านอักษรไทยบนบรรทัดบาง ๆ ผิดจากภาพทั้งใบที่ถูกย่อขนาด (F1)
+     */
+    suspend fun readLineRegion(
+        context: Context,
+        uri: Uri,
+        box: OcrLine,
+        scale: Float = 3f,
+        padPx: Int = 6,
+    ): String? = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        val decoded = decodeForOcr(appContext, uri, maxSidePx = null) ?: return@withContext null
+        val processed = cropAndPreprocessRegion(decoded.bitmap, box, scale, padPx)
+            ?: return@withContext null
+        try {
+            mutex.withLock {
+                val tess = getOrCreateApi(appContext)
+                val previousMode = tess.pageSegMode
+                tess.pageSegMode = TessBaseAPI.PageSegMode.PSM_SINGLE_LINE
+                tess.setImage(processed)
+                try {
+                    tess.utF8Text?.trim()?.ifEmpty { null }
+                } finally {
+                    tess.clear()
+                    tess.pageSegMode = previousMode
+                }
+            }
+        } finally {
+            processed.recycle()
+        }
+    }
+
     private fun getOrCreateApi(appContext: Context): TessBaseAPI {
         api?.let { return it }
 
@@ -195,7 +231,12 @@ object ThaiTextReader {
 
     private fun decodeAndPreprocess(appContext: Context, uri: Uri, options: ThaiOcrOptions): DecodedBitmap? {
         val decoded = decodeForOcr(appContext, uri, options.maxSidePx) ?: return null
-        var current = decoded.bitmap
+        val processed = preprocessBitmap(decoded.bitmap, options)
+        return DecodedBitmap(processed, decoded.originalWidth, decoded.originalHeight)
+    }
+
+    private fun preprocessBitmap(src: Bitmap, options: ThaiOcrOptions): Bitmap {
+        var current = src
         if (options.grayscale || options.contrast != 1f) {
             val adjusted = applyColorAdjustments(current, options.grayscale, options.contrast)
             current.recycle()
@@ -206,11 +247,56 @@ object ThaiTextReader {
             current.recycle()
             current = binarized
         }
-        return DecodedBitmap(current, decoded.originalWidth, decoded.originalHeight)
+        return current
     }
 
-    /** ถอดรหัสรูปแบบย่อขนาด หมุนตาม EXIF ให้ตรงกับ ML Kit และบังคับเป็น ARGB_8888 ตามที่ TessBaseAPI ต้องการ */
-    private fun decodeForOcr(appContext: Context, uri: Uri, maxSidePx: Int): DecodedBitmap? {
+    private fun cropAndPreprocessRegion(
+        fullBitmap: Bitmap,
+        box: OcrLine,
+        scale: Float,
+        padPx: Int,
+    ): Bitmap? {
+        try {
+            val left = (box.left - padPx).coerceIn(0, fullBitmap.width)
+            val top = (box.top - padPx).coerceIn(0, fullBitmap.height)
+            val right = (box.right + padPx).coerceIn(0, fullBitmap.width)
+            val bottom = (box.bottom + padPx).coerceIn(0, fullBitmap.height)
+            val cropWidth = right - left
+            val cropHeight = bottom - top
+            if (cropWidth <= 0 || cropHeight <= 0) {
+                fullBitmap.recycle()
+                return null
+            }
+
+            val cropped = Bitmap.createBitmap(fullBitmap, left, top, cropWidth, cropHeight)
+            if (cropped !== fullBitmap) {
+                fullBitmap.recycle()
+            }
+            val scaledWidth = (cropWidth * scale).roundToInt().coerceAtLeast(1)
+            val scaledHeight = (cropHeight * scale).roundToInt().coerceAtLeast(1)
+            val scaled = if (scaledWidth == cropWidth && scaledHeight == cropHeight) {
+                cropped
+            } else {
+                try {
+                    Bitmap.createScaledBitmap(cropped, scaledWidth, scaledHeight, true)
+                } finally {
+                    cropped.recycle()
+                }
+            }
+            return try {
+                preprocessBitmap(scaled, ThaiOcrOptions())
+            } catch (t: Throwable) {
+                if (!scaled.isRecycled) scaled.recycle()
+                throw t
+            }
+        } catch (t: Throwable) {
+            if (!fullBitmap.isRecycled) fullBitmap.recycle()
+            throw t
+        }
+    }
+
+    /** ถอดรหัสรูป (ย่อขนาดเมื่อกำหนด [maxSidePx]) หมุนตาม EXIF ให้ตรงกับ ML Kit และบังคับเป็น ARGB_8888 ตามที่ TessBaseAPI ต้องการ */
+    private fun decodeForOcr(appContext: Context, uri: Uri, maxSidePx: Int?): DecodedBitmap? {
         val resolver = appContext.contentResolver
         val orientation = readExifOrientation(resolver, uri)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -225,17 +311,25 @@ object ThaiTextReader {
         val originalHeight = if (swapsAxes) bounds.outWidth else bounds.outHeight
 
         val decodeOptions = BitmapFactory.Options().apply {
-            inSampleSize = ImageSizing.inSampleSize(bounds.outWidth, bounds.outHeight, maxSidePx)
+            inSampleSize = if (maxSidePx != null) {
+                ImageSizing.inSampleSize(bounds.outWidth, bounds.outHeight, maxSidePx)
+            } else {
+                1
+            }
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         val sampled = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOptions) }
             ?: return null
 
-        val (w, h) = ImageSizing.targetSize(sampled.width, sampled.height, maxSidePx)
-        val scaled = if (w == sampled.width && h == sampled.height) {
-            sampled
+        val scaled = if (maxSidePx != null) {
+            val (w, h) = ImageSizing.targetSize(sampled.width, sampled.height, maxSidePx)
+            if (w == sampled.width && h == sampled.height) {
+                sampled
+            } else {
+                Bitmap.createScaledBitmap(sampled, w, h, true).also { sampled.recycle() }
+            }
         } else {
-            Bitmap.createScaledBitmap(sampled, w, h, true).also { sampled.recycle() }
+            sampled
         }
 
         val oriented = applyExifOrientation(scaled, orientation)

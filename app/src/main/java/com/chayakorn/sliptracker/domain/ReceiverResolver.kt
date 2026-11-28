@@ -29,6 +29,8 @@ object ReceiverResolver {
         val thaiReceiverConf: Float?,
         val mlkitAlignedText: String?,
         val mlkitAlignedConf: Float?,
+        val thaiReceiverLine: OcrLine? = null,
+        val thaiReceiverLineIndex: Int? = null,
     )
 
     // ปรับจูนจากผล benchmark บนสลิปจริง 142 ใบ: ชื่ออังกฤษจริงได้ 0.75–0.90, ขยะจากภาษาไทยได้ 0.25–0.50
@@ -127,6 +129,7 @@ object ReceiverResolver {
                 thaiLines = thaiLines,
                 labelIdx = labelIdx,
                 thaiLine = thaiLine,
+                thaiLineIdx = idx,
                 thai = thai,
                 mlkitLines = mlkitLines,
             )
@@ -147,6 +150,8 @@ object ReceiverResolver {
                 thaiReceiverConf = thaiLine.confidence,
                 mlkitAlignedText = aligned?.text,
                 mlkitAlignedConf = aligned?.confidence,
+                thaiReceiverLine = thaiLine,
+                thaiReceiverLineIndex = idx,
             )
         }
 
@@ -179,6 +184,7 @@ object ReceiverResolver {
         thaiLines: List<OcrLine>,
         labelIdx: Int,
         thaiLine: OcrLine?,
+        thaiLineIdx: Int?,
         thai: String?,
         mlkitLines: List<OcrLine>,
     ): ReceiverDebug {
@@ -209,6 +215,8 @@ object ReceiverResolver {
                     thaiReceiverConf = thaiLine?.confidence,
                     mlkitAlignedText = row.text,
                     mlkitAlignedConf = row.confidence,
+                    thaiReceiverLine = thaiLine,
+                    thaiReceiverLineIndex = thaiLineIdx,
                 )
             }
         }
@@ -220,6 +228,8 @@ object ReceiverResolver {
             thaiReceiverConf = thaiLine?.confidence,
             mlkitAlignedText = debugAligned?.text,
             mlkitAlignedConf = debugAligned?.confidence,
+            thaiReceiverLine = thaiLine,
+            thaiReceiverLineIndex = thaiLineIdx,
         )
     }
 
