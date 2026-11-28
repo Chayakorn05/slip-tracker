@@ -89,6 +89,12 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // เก็บไฟล์โมเดล Tesseract (.traineddata) แบบไม่บีบอัดใน APK
+    // เพื่อให้ assets.openFd(...) อ่านขนาดไฟล์จริงได้ทันทีสำหรับเช็ก cache-busting (E2)
+    androidResources {
+        noCompress += "traineddata"
+    }
 }
 
 // Room จะเขียนโครงสร้างตารางของแต่ละเวอร์ชันเป็นไฟล์ JSON ไว้ที่ app/schemas/

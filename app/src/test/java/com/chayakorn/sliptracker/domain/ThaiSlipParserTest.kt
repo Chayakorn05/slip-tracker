@@ -61,6 +61,12 @@ class ThaiSlipParserTest {
     }
 
     @Test
+    fun `returns matched raw Thai month token for benchmark diagnostics`() {
+        val match = ThaiSlipParser.findThaiMonthMatch(listOf("20 พ. ย. 2569 - 19:43"))
+        assertEquals(ThaiSlipParser.ThaiMonthMatch(month = 11, token = "พ. ย."), match)
+    }
+
+    @Test
     fun `parses full Thai slip date with Thai or Arabic digits`() {
         val parsed = ThaiSlipParser.findThaiSlipDate(listOf("20 พ. ย. 2569 - 19:43"))
         assertEquals(TxnTimeResolver.SlipDate(20, 11, 2026, 19, 43), parsed)
@@ -149,5 +155,168 @@ class ThaiSlipParserTest {
             "จำนวนเงิน 50.00 บาท",
         )
         assertNull(ThaiSlipParser.parseReceiver(noReceiver))
+    }
+
+    @Test
+    fun `extracts receiver after Krungthai label with Thai icon garbage before label`() {
+        val krungthaiPromptPay = listOf(
+            "รหัสอ้างอิง 99กข9",
+            "ภข  จาก",
+            "นาย สมชาย ใจดี\"* *",
+            "กรุงไทย",
+            "%%%-%-%%99-9",
+            "ภข'  ไปยัง",
+            "นาย สมศักดิ์ มีสุข",
+            "พร้อมเพย์",
+            ")99(-99<-99",
+            "ยอด 99.99 บาท",
+            "ค่าธรรมเนียม   0.00 บาท",
+            "ภข  20 พ.ย. 69 - 19:43",
+        )
+        assertEquals("นาย สมศักดิ์ มีสุข", ThaiSlipParser.parseReceiver(krungthaiPromptPay))
+
+        val krungthaiBank = listOf(
+            "รหัสอ้างอิง 99กข9",
+            "ภข  จาก",
+            "นาย สมชาย ใจดี\"* *",
+            "กรุงไทย",
+            "%#%#-%-%%99-9",
+            "ภข9  ไปยัง",
+            "น.ส. สุดา มีสุข",
+            "กสิกรไทย",
+            "%%%-%-%%99-9",
+        )
+        assertEquals("น.ส. สุดา มีสุข", ThaiSlipParser.parseReceiver(krungthaiBank))
+
+        val krungthaiNoSpaceHonorific = listOf(
+            "รหัสอ้างอิง 1234",
+            "ภข|    ไปยัง",
+            "นายสมศักดิ์ ใจดี",
+            "พร้อมเพย์",
+        )
+        assertEquals("นายสมศักดิ์ ใจดี", ThaiSlipParser.parseReceiver(krungthaiNoSpaceHonorific))
+
+        val krungthaiBillerCode = listOf(
+            "»: กข",
+            "รหัสอ้างอิง",
+            "99",
+            "นาย สมชาย ใจดี\"\"”",
+            "กรุงไทย",
+            "%*%-%-%%99-9",
+            "ไปยัง",
+            "ร้านป้า9แดง-สาขา99",
+            "(กข99)",
+        )
+        assertEquals("ร้านป้า9แดง-สาขา99", ThaiSlipParser.parseReceiver(krungthaiBillerCode))
+    }
+
+    @Test
+    fun `extracts receiver in K PLUS transfer with garbage prefix before honorific`() {
+        val kplusTransfer = listOf(
+            "โอนเงินสำเร็จ",
+            "' กข<“+",
+            "9 พ.ย. 69 19:43 น.",
+            "นาย สมชาย",
+            "กขค.กสิกรไทย",
+            "กขค    %%%-%-%99-%",
+            "กขค)  น.ส. สุดา มีสุข",
+            "กขค.กรุงไทย",
+            "%%%-%-%99-%",
+            "ยอด:",
+            "9,99.99(9 บาท",
+        )
+        assertEquals("น.ส. สุดา มีสุข", ThaiSlipParser.parseReceiver(kplusTransfer))
+
+        val kplusWithoutMaskedAccount = listOf(
+            "โอนเงินสำเร็จ",
+            "นาย สมชาย ใจดี",
+            "ธ.กสิกรไทย",
+            "กขค)  นาย สมศักดิ์ รักดี",
+            "ธ.กรุงไทย",
+            "50.00 บาท",
+        )
+        assertEquals("นาย สมศักดิ์ รักดี", ThaiSlipParser.parseReceiver(kplusWithoutMaskedAccount))
+    }
+
+    @Test
+    fun `extracts trimmed biller line in K PLUS bill payment`() {
+        val kplusBill = listOf(
+            "จ่ายบิลสำเร็จ 9<",
+            "9 พ.ย. 69 19:43 น. +",
+            "นาย สมชาย",
+            "กขค.กสิกรไทย",
+            "กขค    %%%-%-%99-%",
+            "  กข9  99 ร้าน ป้าแดง 9สาขา99 (ตัวอย่าง)  ",
+            "99",
+            "99",
+            "ยอด:",
+            "99.9 9 บาท",
+        )
+        assertEquals("กข9 99 ร้าน ป้าแดง 9สาขา99 (ตัวอย่าง)", ThaiSlipParser.parseReceiver(kplusBill))
+    }
+
+    @Test
+    fun `never returns sender or label or short junk`() {
+        val senderOnlyKrungthai = listOf(
+            "รหัสอ้างอิง 1234",
+            "ภข  จาก",
+            "นาย สมชาย ใจดี\"* *",
+            "กรุงไทย",
+            "ค่าธรรมเนียม 0.00 บาท",
+        )
+        assertNull(ThaiSlipParser.parseReceiver(senderOnlyKrungthai))
+
+        val senderOnlyKPlus = listOf(
+            "โอนเงินสำเร็จ",
+            "นาย สมชาย ใจดี",
+            "ธ.กสิกรไทย",
+            "50.00 บาท",
+        )
+        assertNull(ThaiSlipParser.parseReceiver(senderOnlyKPlus))
+
+        val junkAfterLabel = listOf(
+            "ภข'  ไปยัง",
+            "กข",
+            "99",
+            "AB",
+            ")99(-99<-99",
+            "ภข  จาก",
+            "วันที่ 20 พ.ย. 69",
+            "99.9 9 บาท",
+            "เลขที่รายการ 1234",
+            "รหัสอ้างอิง 1234",
+            "ค่าธรรมเนียม 0.00 บาท",
+        )
+        assertNull(ThaiSlipParser.parseReceiver(junkAfterLabel))
+    }
+
+    @Test
+    fun `strips trailing OCR quote and star noise while keeping masked surname asterisks`() {
+        val trailingNoise = listOf(
+            "ไปยัง",
+            "นาย สมชาย ใจดี\"* *",
+        )
+        assertEquals("นาย สมชาย ใจดี", ThaiSlipParser.parseReceiver(trailingNoise))
+
+        val trailingQuotes = listOf(
+            "ไปยัง",
+            "ร้าน ป้าแดง\"\"”",
+        )
+        assertEquals("ร้าน ป้าแดง", ThaiSlipParser.parseReceiver(trailingQuotes))
+
+        val maskedSurname = listOf(
+            "ไปยัง",
+            "นาย สมชาย ใ***",
+        )
+        assertEquals("นาย สมชาย ใ***", ThaiSlipParser.parseReceiver(maskedSurname))
+    }
+
+    @Test
+    fun `month abbreviation with a lower vowel instead of the first dot`() {
+        // Tesseract หลังปรับภาพแบบ Otsu อ่าน "20 พ.ย. 2569" เป็น "20 พุย. 2569" (พบใน ThaiTextReaderTest)
+        assertEquals(11, ThaiSlipParser.findThaiMonth(listOf("20 พุย. 2569 - 19:43")))
+        assertEquals(1, ThaiSlipParser.findThaiMonth(listOf("1 มุค. 69 02:15 น.")))
+        // ไม่มีจุดท้ายเลย ไม่ถือว่าเป็นเดือน (กันคำทั่วไปที่บังเอิญมีตัวอักษรเรียงกัน)
+        assertEquals(null, ThaiSlipParser.findThaiMonth(listOf("พุยพุ้ย")))
     }
 }
