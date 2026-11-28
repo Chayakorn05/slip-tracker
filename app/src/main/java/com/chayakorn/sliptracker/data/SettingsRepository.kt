@@ -10,7 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.chayakorn.sliptracker.domain.CategorySuggester
-import com.chayakorn.sliptracker.domain.OwnAccountMatcher
+import com.chayakorn.sliptracker.domain.OwnerNameLearner
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -92,23 +92,32 @@ class SettingsRepository(context: Context) {
     }
 
     /**
-     * เลขบัญชี / เบอร์พร้อมเพย์ของตัวเอง (10 หลักล้วน) สำหรับเทียบกับเลขบัญชีที่ถูกบังบนสลิป
-     * เก็บเป็นข้อความคั่นด้วยขึ้นบรรทัดใหม่ใน DataStore (เลือกเก็บเฉพาะเลขครบ 10 หลัก)
+     * สถิติจำนวนสลิปแยกตามชื่อ "ผู้โอน" ที่อ่านได้จากสลิปที่บันทึก (เก็บแบบ "key=count" ทีละบรรทัด)
+     * ใช้เรียนรู้ชื่อเจ้าของบัญชีอัตโนมัติโดยไม่ต้องให้ผู้ใช้กรอกเอง
      */
-    val ownAccountNumbers: Flow<List<String>> = dataStore.data
+    val senderCounts: Flow<Map<String, Int>> = dataStore.data
         .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
-        .map { prefs -> OwnAccountMatcher.parseOwnAccountNumbers(prefs[KEY_OWN_ACCOUNT_NUMBERS].orEmpty()) }
+        .map { prefs -> OwnerNameLearner.parseSenderCounts(prefs[KEY_SENDER_COUNTS].orEmpty()) }
 
-    /** อ่านเลขบัญชีของตัวเอง 1 ครั้ง */
-    suspend fun getOwnAccountNumbers(): List<String> = ownAccountNumbers.first()
+    /** อ่านสถิติชื่อผู้โอน 1 ครั้ง */
+    suspend fun getSenderCounts(): Map<String, Int> = senderCounts.first()
 
-    /** บันทึกเลขบัญชีของตัวเอง (เก็บเฉพาะเลข 10 หลักล้วน, list ว่าง = ล้างค่า) */
-    suspend fun setOwnAccountNumbers(numbers: List<String>) {
-        val cleaned = OwnAccountMatcher.parseOwnAccountNumbers(numbers.joinToString("\n"))
+    /** บันทึกการพบชื่อผู้โอน 1 ครั้ง (ข้ามถ้าดึงชื่อจริงไม่ได้) */
+    suspend fun recordSender(name: String) {
+        val key = OwnerNameLearner.nameKey(name)
+        if (key.length < OwnerNameLearner.MIN_KEY_LENGTH) return
         dataStore.edit { prefs ->
-            if (cleaned.isEmpty()) prefs.remove(KEY_OWN_ACCOUNT_NUMBERS)
-            else prefs[KEY_OWN_ACCOUNT_NUMBERS] = cleaned.joinToString("\n")
+            val current = OwnerNameLearner.parseSenderCounts(prefs[KEY_SENDER_COUNTS].orEmpty()).toMutableMap()
+            current[key] = (current[key] ?: 0) + 1
+            val encoded = OwnerNameLearner.encodeSenderCounts(current)
+            if (encoded.isEmpty()) prefs.remove(KEY_SENDER_COUNTS)
+            else prefs[KEY_SENDER_COUNTS] = encoded
         }
+    }
+
+    /** ล้างสถิติชื่อผู้โอนที่แอปเรียนรู้ไว้ทั้งหมด */
+    suspend fun clearSenderCounts() {
+        dataStore.edit { prefs -> prefs.remove(KEY_SENDER_COUNTS) }
     }
 
     /** เวลาที่สแกนอัลบั้มสลิปล่าสุด (C5) หน่วย epoch millis, null = ยังไม่เคยสแกน */
@@ -158,7 +167,7 @@ class SettingsRepository(context: Context) {
     private companion object {
         val KEY_MONTHLY_BUDGET = longPreferencesKey("monthly_budget_satang")
         val KEY_OWN_ACCOUNT_NAMES = stringPreferencesKey("own_account_names")
-        val KEY_OWN_ACCOUNT_NUMBERS = stringPreferencesKey("own_account_numbers")
+        val KEY_SENDER_COUNTS = stringPreferencesKey("sender_name_counts")
         val KEY_LAST_ALBUM_SCAN = longPreferencesKey("last_album_scan_millis")
         val KEY_PENDING_REVIEW_URIS = stringSetPreferencesKey("pending_review_uris")
     }

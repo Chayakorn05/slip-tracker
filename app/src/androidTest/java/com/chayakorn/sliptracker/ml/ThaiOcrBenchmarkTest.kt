@@ -77,6 +77,7 @@ class ThaiOcrBenchmarkTest {
                 "thaiReceiverConf",
                 "mlkitAlignedText",
                 "mlkitAlignedConf",
+                "sender",
             ).joinToString("\t"),
         )
 
@@ -139,6 +140,7 @@ class ThaiOcrBenchmarkTest {
                 .map { "${sanitizeCell(it.text)}@${it.top}@${it.bottom - it.top}@${formatConfidence(it.confidence)}" }
                 .joinToString(" | ")
 
+            val sender = ThaiSlipParser.parseSender(thaiLines)
             val bank = sanitizeCell(file.parentFile?.name.orEmpty())
             val fileName = sanitizeCell(file.name)
 
@@ -161,6 +163,7 @@ class ThaiOcrBenchmarkTest {
                     formatConfidence(receiverDebug.thaiReceiverConf),
                     sanitizeCell(receiverDebug.mlkitAlignedText.orEmpty()),
                     formatConfidence(receiverDebug.mlkitAlignedConf),
+                    sanitizeCell(sender.orEmpty()),
                 ).joinToString("\t"),
             )
         }

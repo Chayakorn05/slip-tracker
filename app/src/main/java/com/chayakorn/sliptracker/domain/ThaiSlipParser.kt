@@ -139,14 +139,65 @@ object ThaiSlipParser {
     )
 
     /**
+     * หาตำแหน่งบรรทัดใน [lines] ที่เป็นชื่อ "ผู้โอน" (null = หาไม่เจอ)
+     *
+     * กติกาตามรูปแบบสลิปจริง:
+     * - TrueMoney (มีลูกศร <<<): บรรทัดชื่อแรกก่อนลูกศร (มักลงท้ายด้วย *** หรือมีคำว่า ผู้โอน/ชื่อ)
+     * - กรุงไทย / สลิปที่มีคำว่า "จาก" (รวมกรณีมีขยะไอคอนข้างหน้า): ชื่อผู้โอนอยู่หลังคำว่า "จาก" หรือบรรทัดถัดไป
+     * - K PLUS / MAKE: บรรทัดชื่อแรกก่อนส่วนผู้รับที่ขึ้นต้นด้วยคำนำหน้า (นาย/นาง/นางสาว/น.ส./MR/MS...)
+     */
+    fun findSenderLineIndex(lines: List<String>): Int? {
+        val indexed = toIndexedLines(lines)
+        if (indexed.isEmpty()) return null
+
+        val arrowPos = findArrowLinePos(indexed)
+        if (arrowPos != -1) {
+            return findSenderBeforeArrowLine(lines, indexed, arrowPos)
+        }
+
+        // ค้นหาเฉพาะส่วนบนก่อนคำนำหน้าผู้รับ ("ไปยัง", "ถึง", "ผู้รับ") เพื่อไม่เผลอหยิบชื่อผู้รับมาเป็นผู้โอน
+        val searchLimit = findFirstReceiverLabelPos(indexed) ?: indexed.size
+        findSenderAfterFromLabel(indexed, searchLimit)?.let { return it }
+
+        for (i in 0 until searchLimit) {
+            val text = indexed[i].text
+            if (isSenderSearchStopSection(text)) break
+            val candidate = cleanSenderCandidate(text) ?: continue
+            if (HONORIFIC_START_REGEX.containsMatchIn(candidate)) {
+                return indexed[i].originalIndex
+            }
+        }
+        return null
+    }
+
+    /**
+     * ดึงชื่อ "ผู้โอน" จากข้อความ OCR ภาษาไทย (null = หาไม่เจอ)
+     * ใช้เรียนรู้ชื่อเจ้าของบัญชีอัตโนมัติจากประวัติสลิป
+     */
+    fun parseSender(lines: List<String>): String? {
+        val idx = findSenderLineIndex(lines) ?: return null
+        val rawLine = lines[idx]
+        if (lines.any { ARROW_LINE_REGEX.matches(normalize(it)) }) {
+            return cleanTrueMoneyNameCandidate(rawLine)
+        }
+        val line = normalize(rawLine)
+        val parsedFrom = matchFromLabel(line)
+        if (parsedFrom != null && !isPlausibleNameBeforeLabel(parsedFrom.first)) {
+            cleanSenderCandidate(parsedFrom.second)?.let { return it }
+        }
+        return cleanSenderCandidate(line)
+    }
+
+    /**
      * หาตำแหน่งบรรทัดคำนำหน้าผู้รับ ("ไปยัง", "ถึง", "ผู้รับ", ฯลฯ) ที่สลิปใช้ (null = สลิปแบบไม่มีคำนำหน้า เช่น K PLUS)
      * ใช้ร่วมกับ [ReceiverResolver] เพื่อกำหนดขอบเขตบนของการค้นหาชื่อผู้รับภาษาอังกฤษจาก ML Kit
      */
     fun findReceiverLabelIndex(lines: List<String>): Int? {
         val indexed = toIndexedLines(lines)
         if (indexed.isEmpty()) return null
+        val senderIdx = findSenderLineIndex(lines)
 
-        findAfterReceiverLabelMatch(indexed)?.let { return it.labelIndex }
+        findAfterReceiverLabelMatch(indexed, excludedIndex = senderIdx)?.let { return it.labelIndex }
         for (line in indexed) {
             val parsedLabel = matchReceiverLabel(line.text) ?: continue
             if (!isPlausibleNameBeforeLabel(parsedLabel.first)) return line.originalIndex
@@ -157,20 +208,24 @@ object ThaiSlipParser {
     /**
      * หาตำแหน่งบรรทัดใน [lines] ที่ [parseReceiver] ใช้ดึงชื่อผู้รับ (null = หาไม่เจอ)
      * คง index ดั้งเดิมของ [lines] ไว้แม้มีบรรทัดว่างแทรกอยู่ เพื่อใช้อ้างอิงกรอบพิกัดของบรรทัดเดียวกันได้
+     *
+     * จะไม่คืนบรรทัดของผู้โอน ([findSenderLineIndex]) เด็ดขาด (ถ้าตรงกันให้ข้ามไปหาบรรทัดถัดไป
+     * หรือคืน null เพื่อเปิดทางให้ [ReceiverResolver] ไปดึงชื่อภาษาอังกฤษจาก ML Kit แทน)
      */
     fun findReceiverLineIndex(lines: List<String>): Int? {
         val indexed = toIndexedLines(lines)
         if (indexed.isEmpty()) return null
+        val senderIdx = findSenderLineIndex(lines)
 
         // เส้นลูกศร (เช่น <<<) พบเฉพาะบนสลิป TrueMoney: ข้อมูลผู้โอนอยู่ด้านบนทั้งหมดจึงต้องค้นต่อจากบรรทัดนี้เท่านั้น
         val arrowPos = findArrowLinePos(indexed)
         if (arrowPos != -1) {
-            return findAfterArrowLine(lines, indexed, arrowPos)
+            return findAfterArrowLine(lines, indexed, arrowPos, excludedIndex = senderIdx)
         }
 
-        findAfterReceiverLabelMatch(indexed)?.let { return it.receiverIndex }
-        findAfterSenderAccount(indexed)?.let { return it }
-        findAfterSenderBank(indexed)?.let { return it }
+        findAfterReceiverLabelMatch(indexed, excludedIndex = senderIdx)?.let { return it.receiverIndex }
+        findAfterSenderAccount(indexed, excludedIndex = senderIdx)?.let { return it }
+        findAfterSenderBank(indexed, excludedIndex = senderIdx)?.let { return it }
         return null
     }
 
@@ -192,8 +247,8 @@ object ThaiSlipParser {
     fun parseReceiver(lines: List<String>): String? {
         val idx = findReceiverLineIndex(lines) ?: return null
         val rawLine = lines[idx]
-        if (lines.any { ARROW_LINE_REGEX.matches(it) }) {
-            return cleanTrueMoneyReceiverCandidate(rawLine)
+        if (lines.any { ARROW_LINE_REGEX.matches(normalize(it)) }) {
+            return cleanTrueMoneyNameCandidate(rawLine, ::cleanReceiverCandidate)
         }
         val line = normalize(rawLine)
         val parsedLabel = matchReceiverLabel(line)
@@ -206,15 +261,63 @@ object ThaiSlipParser {
     private fun findArrowLinePos(lines: List<IndexedLine>): Int =
         lines.indexOfFirst { ARROW_LINE_REGEX.matches(it.text) }
 
-    private fun findAfterArrowLine(
+    private fun findFirstReceiverLabelPos(indexed: List<IndexedLine>): Int? {
+        for (i in indexed.indices) {
+            val parsed = matchReceiverLabel(indexed[i].text) ?: continue
+            if (!isPlausibleNameBeforeLabel(parsed.first)) return i
+        }
+        return null
+    }
+
+    private fun findSenderBeforeArrowLine(
         rawLines: List<String>,
         indexed: List<IndexedLine>,
         arrowPos: Int,
     ): Int? {
+        for (i in 0 until arrowPos) {
+            val line = indexed[i]
+            val candidate = cleanTrueMoneyNameCandidate(rawLines[line.originalIndex], ::cleanSenderCandidate) ?: continue
+            if (candidate.endsWith("*") ||
+                TRUE_MONEY_SENDER_LABEL_REGEX.containsMatchIn(line.text) ||
+                HONORIFIC_START_REGEX.containsMatchIn(candidate)
+            ) {
+                return line.originalIndex
+            }
+        }
+        return null
+    }
+
+    private fun findSenderAfterFromLabel(indexed: List<IndexedLine>, searchLimit: Int): Int? {
+        for (i in 0 until searchLimit) {
+            val parsedFrom = matchFromLabel(indexed[i].text) ?: continue
+            val (before, after) = parsedFrom
+            if (isPlausibleNameBeforeLabel(before)) continue
+
+            if (cleanSenderCandidate(after) != null) {
+                return indexed[i].originalIndex
+            }
+            for (j in (i + 1)..minOf(i + 3, searchLimit - 1)) {
+                val candidateLine = indexed[j]
+                if (isStopSection(candidateLine.text) || matchReceiverLabel(candidateLine.text) != null) break
+                if (cleanSenderCandidate(candidateLine.text) != null) {
+                    return candidateLine.originalIndex
+                }
+            }
+        }
+        return null
+    }
+
+    private fun findAfterArrowLine(
+        rawLines: List<String>,
+        indexed: List<IndexedLine>,
+        arrowPos: Int,
+        excludedIndex: Int? = null,
+    ): Int? {
         for (j in (arrowPos + 1)..indexed.lastIndex) {
             val line = indexed[j]
             if (isStopSection(line.text)) break
-            if (cleanTrueMoneyReceiverCandidate(rawLines[line.originalIndex]) != null) {
+            if (line.originalIndex == excludedIndex) continue
+            if (cleanTrueMoneyNameCandidate(rawLines[line.originalIndex], ::cleanReceiverCandidate) != null) {
                 return line.originalIndex
             }
         }
@@ -222,11 +325,14 @@ object ThaiSlipParser {
     }
 
     /**
-     * ทำความสะอาดบรรทัดผู้รับของ TrueMoney:
+     * ทำความสะอาดบรรทัดชื่อของ TrueMoney:
      * ต้องตัดคำนำหน้าที่ตามด้วยช่องว่าง >= 2 ตัว หรืออัญประกาศ (” " “) ก่อนเรียก [normalize]
      * เพราะ [normalize] จะยุบช่องว่างซ้ำเหลือช่องเดียวทำให้แยกคำนำหน้ากับชื่อไม่ออก
      */
-    private fun cleanTrueMoneyReceiverCandidate(raw: String): String? {
+    private fun cleanTrueMoneyNameCandidate(
+        raw: String,
+        cleanCandidate: (String) -> String? = ::cleanReceiverCandidate,
+    ): String? {
         val preserved = normalizePreservingSpaces(raw)
             .trimStart(':', '-', '•', '>', '<', '·', '|', ' ')
         if (preserved.isEmpty() || isTrueMoneyAccountLine(preserved)) return null
@@ -235,7 +341,7 @@ object ThaiSlipParser {
         val withoutQuotes = withoutLabel.replace(TRUE_MONEY_QUOTE_REGEX, "")
         val normalized = normalize(withoutQuotes)
         if (isTrueMoneyAccountLine(normalized)) return null
-        return cleanReceiverCandidate(normalized)
+        return cleanCandidate(normalized)
     }
 
     private fun isTrueMoneyAccountLine(line: String): Boolean =
@@ -243,14 +349,14 @@ object ThaiSlipParser {
             isBankOrChannelLine(line) ||
             ACCOUNT_LABEL_LINE_REGEX.containsMatchIn(line)
 
-    private fun findAfterReceiverLabelMatch(lines: List<IndexedLine>): LabelMatch? {
+    private fun findAfterReceiverLabelMatch(lines: List<IndexedLine>, excludedIndex: Int? = null): LabelMatch? {
         for (i in lines.indices) {
             val parsedLabel = matchReceiverLabel(lines[i].text) ?: continue
             val (before, after) = parsedLabel
             if (isPlausibleNameBeforeLabel(before)) continue
 
             // กรณีชื่อผู้รับอยู่บรรทัดเดียวกับคำนำหน้า เช่น "ไปยัง นาย สมชาย ใจดี"
-            if (cleanReceiverCandidate(after) != null) {
+            if (lines[i].originalIndex != excludedIndex && cleanReceiverCandidate(after) != null) {
                 return LabelMatch(labelIndex = lines[i].originalIndex, receiverIndex = lines[i].originalIndex)
             }
 
@@ -258,6 +364,7 @@ object ThaiSlipParser {
             for (j in (i + 1)..minOf(i + 4, lines.lastIndex)) {
                 val candidateLine = lines[j]
                 if (isStopSection(candidateLine.text)) break
+                if (candidateLine.originalIndex == excludedIndex) continue
                 if (cleanReceiverCandidate(candidateLine.text) != null) {
                     return LabelMatch(labelIndex = lines[i].originalIndex, receiverIndex = candidateLine.originalIndex)
                 }
@@ -266,7 +373,7 @@ object ThaiSlipParser {
         return null
     }
 
-    private fun findAfterSenderAccount(lines: List<IndexedLine>): Int? {
+    private fun findAfterSenderAccount(lines: List<IndexedLine>, excludedIndex: Int? = null): Int? {
         // เลขบัญชีที่ถูกบังตัวแรก (เช่น XXX-X-XX123-4 หรือ %%%-%-%99-%) มักเป็นของผู้โอน
         val senderAccountIndex = lines.indexOfFirst { isMaskedAccountLine(it.text) }
         if (senderAccountIndex == -1) return null
@@ -274,6 +381,7 @@ object ThaiSlipParser {
         for (j in (senderAccountIndex + 1)..minOf(senderAccountIndex + 5, lines.lastIndex)) {
             val line = lines[j]
             if (isStopSection(line.text)) break
+            if (line.originalIndex == excludedIndex) continue
             if (cleanReceiverCandidate(line.text) != null) return line.originalIndex
         }
         return null
@@ -283,7 +391,7 @@ object ThaiSlipParser {
      * Fallback สำหรับ K PLUS เมื่อ OCR อ่านเลขบัญชีที่ถูกบังไม่ได้เลย:
      * หาชื่อผู้โอนที่มีบรรทัดธนาคารตามหลัง แล้วเอาบรรทัดชื่อถัดไปเป็นชื่อผู้รับ (ไม่คืนชื่อผู้โอนเด็ดขาด)
      */
-    private fun findAfterSenderBank(lines: List<IndexedLine>): Int? {
+    private fun findAfterSenderBank(lines: List<IndexedLine>, excludedIndex: Int? = null): Int? {
         var senderBankIndex = -1
         for (i in lines.indices) {
             if (isStopSection(lines[i].text)) break
@@ -302,7 +410,18 @@ object ThaiSlipParser {
         for (j in (senderBankIndex + 1)..minOf(senderBankIndex + 5, lines.lastIndex)) {
             val line = lines[j]
             if (isStopSection(line.text)) break
+            if (line.originalIndex == excludedIndex) continue
             if (cleanReceiverCandidate(line.text) != null) return line.originalIndex
+        }
+        return null
+    }
+
+    private fun matchFromLabel(line: String): Pair<String, String>? {
+        FROM_END_LABEL_REGEX.find(line)?.let { m ->
+            return m.groupValues[1] to ""
+        }
+        FROM_INLINE_LABEL_REGEX.find(line)?.let { m ->
+            return m.groupValues[1] to m.groupValues[3]
         }
         return null
     }
@@ -336,6 +455,10 @@ object ThaiSlipParser {
 
     private fun isStopSection(line: String): Boolean =
         STOP_SECTION_KEYWORDS.any { line.contains(it, ignoreCase = true) }
+
+    // สำหรับสลิปแบบไม่มีคำว่า "จาก" ห้ามหยุดที่ "รหัสอ้างอิง"/"เลขที่รายการ" เพราะกรุงไทยวางไว้ด้านบนเหนือชื่อผู้โอน
+    private fun isSenderSearchStopSection(line: String): Boolean =
+        SENDER_STOP_SECTION_KEYWORDS.any { line.contains(it, ignoreCase = true) }
 
     private fun containsForbiddenLabelWord(text: String): Boolean =
         FORBIDDEN_RECEIVER_KEYWORDS.any { text.contains(it, ignoreCase = true) }
@@ -372,9 +495,9 @@ object ThaiSlipParser {
     }
 
     /**
-     * กรองและทำความสะอาดบรรทัดที่อาจเป็นชื่อผู้รับ (คืน null ถ้าเป็นข้อมูลอื่น เช่น เลขบัญชี ชื่อธนาคารเดี่ยว ๆ หรือขยะ OCR)
+     * ทำความสะอาดและกรองบรรทัดเบื้องต้นร่วมกันสำหรับทั้งชื่อผู้โอนและชื่อผู้รับ
      */
-    private fun cleanReceiverCandidate(raw: String): String? {
+    private fun cleanCandidateBase(raw: String): String? {
         var cleaned = raw.trim()
             .trimStart(':', '-', '•', '>', '<', '·', '|', '"', '\'', '“', '”', '‘', '’', ' ')
             .trim()
@@ -390,10 +513,33 @@ object ThaiSlipParser {
         if (matchReceiverLabel(cleaned) != null) return null
         if (MONEY_LINE_REGEX.containsMatchIn(cleaned)) return null
         if (DATE_HINT_REGEX.containsMatchIn(cleaned) && findMonthInLine(cleaned) != null) return null
+        return cleaned
+    }
+
+    /**
+     * กรองและทำความสะอาดบรรทัดที่อาจเป็นชื่อผู้รับ (คืน null ถ้าเป็นข้อมูลอื่น เช่น เลขบัญชี ชื่อธนาคารเดี่ยว ๆ หรือขยะ OCR)
+     */
+    private fun cleanReceiverCandidate(raw: String): String? {
+        val cleaned = cleanCandidateBase(raw) ?: return null
 
         // ต้องมีตัวอักษรไทยอย่างน้อย 3 ตัว (กันไอคอน/ขยะ OCR/ตัวเลขล้วน ๆ)
         val thaiLetterCount = cleaned.count { it in '\u0E01'..'\u0E2E' }
         if (thaiLetterCount < 3) return null
+
+        return cleaned
+    }
+
+    private fun cleanSenderCandidate(raw: String): String? {
+        val cleaned = cleanCandidateBase(raw) ?: return null
+        if (matchFromLabel(cleaned) != null) return null
+        if (STATUS_LINE_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) }) return null
+
+        val thaiLetterCount = cleaned.count { it in '\u0E01'..'\u0E2E' }
+        val latinLetterCount = cleaned.count { it in 'A'..'Z' || it in 'a'..'z' }
+        val hasEnglishHonorific = thaiLetterCount == 0 &&
+            HONORIFIC_START_REGEX.containsMatchIn(cleaned) &&
+            latinLetterCount >= 3
+        if (thaiLetterCount < 3 && !hasEnglishHonorific) return null
 
         return cleaned
     }
@@ -450,6 +596,12 @@ object ThaiSlipParser {
     private val MERCHANT_LABEL_REGEX = Regex(
         """^([^\u0E00-\u0E7F]{0,12})ร้านค้า(?:\s*:?\s*$|\s*:\s*(.*))$""",
     )
+    private val FROM_END_LABEL_REGEX = Regex(
+        """^(.*?(?:^|[\s\p{P}\p{S}0-9]))(จาก|ผู้โอน)\s*:?\s*$""",
+    )
+    private val FROM_INLINE_LABEL_REGEX = Regex(
+        """^(.*?(?:^|[\s\p{P}\p{S}0-9]))(จาก|ผู้โอน)(?:\s*:?\s+(.*))$""",
+    )
 
     private val HONORIFIC_NOISE_PREFIX_REGEX = Regex(
         """^(.+?)(นางสาว|นาง|นาย|น\.ส\.|ด\.ช\.|ด\.ญ\.|(?:Mrs|Ms|Mr)\.(?=\s|[\u0E00-\u0E7FA-Za-z])|(?:Mrs|Ms|Mr|Miss)(?=\s))(?=\s|[\u0E00-\u0E7FA-Za-z])""",
@@ -464,6 +616,7 @@ object ThaiSlipParser {
     private val BANK_PREFIX_DOT_REGEX = Regex("""^[^\s.]{1,4}\.\s*(.+)$""")
     private val ARROW_LINE_REGEX = Regex("""^\s*[<>«»]{2,}\s*$""")
     private val TRUE_MONEY_LEADING_LABEL_REGEX = Regex("""^[^\s"“”]+(?:\s{2,}|\s*["“”]+)\s*""")
+    private val TRUE_MONEY_SENDER_LABEL_REGEX = Regex("""^(?:ผู้โอน|ผู้ส่ง|ชื่อ)(?:\s{2,}|\s*["“”:]|\s+)""")
     private val TRUE_MONEY_QUOTE_REGEX = Regex("""["“”]""")
     private val ACCOUNT_LABEL_LINE_REGEX = Regex("""^บัญชี\S*\s+[0-9๐-๙*#%xX-]""")
 
@@ -484,6 +637,23 @@ object ThaiSlipParser {
         "บันทึกช่วยจำ",
         "สแกนตรวจสอบ",
         "ตรวจสอบสลิป",
+    )
+
+    private val SENDER_STOP_SECTION_KEYWORDS = listOf(
+        "จำนวนเงิน",
+        "จำนวน",
+        "ค่าธรรมเนียม",
+        "วันที่ทำรายการ",
+        "บันทึกช่วยจำ",
+        "สแกนตรวจสอบ",
+        "ตรวจสอบสลิป",
+    )
+
+    private val STATUS_LINE_KEYWORDS = listOf(
+        "โอนเงินสำเร็จ",
+        "จ่ายบิลสำเร็จ",
+        "ทำรายการสำเร็จ",
+        "รายการสำเร็จ",
     )
 
     private val FORBIDDEN_RECEIVER_KEYWORDS = listOf(
