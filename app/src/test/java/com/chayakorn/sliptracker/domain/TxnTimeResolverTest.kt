@@ -217,4 +217,21 @@ class TxnTimeResolverTest {
         assertEquals(LocalDateTime.of(2026, 10, 17, 13, 14), resolved.dateTime)
         assertEquals(TimeSource.SLIP_TEXT, resolved.source)
     }
+
+    /**
+     * สลิปจ่ายบิล K PLUS จริง (A3.1): OCR อ่านเดือนย่อออกมามีตัวเลขปน เช่น "6a.1. 69 20:22 a."
+     * เดิมจับเลข 1 ในชื่อเดือนมาเป็นวันที่ 1 (ได้ 1 พ.ย. แทน 6 พ.ย.) เจอ 3 ใบจาก 142 ใบ
+     */
+    @Test
+    fun `month token with digits does not steal the day`() {
+        val fileTime = ImageTime(LocalDateTime.of(2026, 11, 28, 9, 0), fromExif = false)
+        val now = LocalDateTime.of(2026, 11, 28, 12, 0)
+        fun day(text: String) = TxnTimeResolver.resolve(listOf(line(text)), fileTime, now).dateTime.dayOfMonth
+        assertEquals(6, day("6a.1. 69 20:22 a."))
+        assertEquals(11, day("11 a.8. 69 20:35 a."))
+        assertEquals(27, day("27 a.a1. 69 14:47 a."))
+        // รูปแบบเดิมยังได้ผลเหมือนเดิม
+        assertEquals(1, day("1A.A. 69 02:15 H."))
+        assertEquals(20, day("20 W.a. 2569- 19:43"))
+    }
 }
