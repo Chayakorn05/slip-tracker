@@ -6,12 +6,14 @@ import androidx.lifecycle.viewModelScope
 import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.data.TransactionRepository
+import com.chayakorn.sliptracker.domain.AutoImportSummary
 import com.chayakorn.sliptracker.domain.BudgetStatus
 import com.chayakorn.sliptracker.domain.SlipAlbumMatcher
 import com.chayakorn.sliptracker.domain.TimeRange
 import com.chayakorn.sliptracker.domain.isSpending
 import com.chayakorn.sliptracker.ml.AlbumScanResult
 import com.chayakorn.sliptracker.ml.AlbumSlipScanner
+import com.chayakorn.sliptracker.ml.SlipImporter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -51,11 +53,16 @@ data class TodayUiState(
     val ownTransferSatang: Long get() = split.second.sumOf { it.amountSatang }
 }
 
-/** สถานะของปุ่ม "หาสลิปในอัลบั้ม" (C5) */
+/** สถานะของปุ่ม "หาสลิปในอัลบั้ม" (C5 + E1) */
 data class AlbumScanUiState(
     val isScanning: Boolean = false,
+    val progressCurrent: Int = 0,
+    val progressTotal: Int = 0,
     val statusMessage: String? = null,
-)
+) {
+    val progress: Pair<Int, Int>?
+        get() = if (isScanning && progressTotal > 0) progressCurrent to progressTotal else null
+}
 
 /**
  * ViewModel ของหน้าแรก แยกจาก SlipViewModel (หน้าเพิ่มสลิป)
@@ -66,35 +73,35 @@ class HomeViewModel @Inject constructor(
     private val repository: TransactionRepository,
     private val settings: SettingsRepository,
     private val albumScanner: AlbumSlipScanner,
+    private val slipImporter: SlipImporter,
 ) : ViewModel() {
 
     private val _scanState = MutableStateFlow(AlbumScanUiState())
     val scanState: StateFlow<AlbumScanUiState> = _scanState.asStateFlow()
 
+    private var isOpeningPendingReview = false
+
+    /** จำนวนรายการที่ยังเป็น "ไม่ระบุ" (E1) สำหรับแสดงปุ่ม "รอเลือกหมวด (n)" */
+    val uncategorizedCount: StateFlow<Int> = repository.observeUncategorizedCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /** รายการ Uri ที่อ่านยอดไม่ได้/นำเข้าไม่สำเร็จ เก็บถาวรใน DataStore จนกว่าผู้ใช้จะกดตรวจ (E1) */
+    val pendingReviewUris: StateFlow<List<Uri>> = settings.pendingReviewUris
+        .map { uris -> uris.map(Uri::parse) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /**
      * "วันนี้" ในรูป Flow: เช็กวันที่ทุก 30 วินาที แต่ส่งค่าออกไปเฉพาะตอนวันที่เปลี่ยน
      * ทำไมไม่ใช้ LocalDate.now() ครั้งเดียว? ถ้าเปิดแอปค้างไว้ข้ามเที่ยงคืน
      * หน้าแรกจะยังโชว์ยอดของเมื่อวาน
-     *
-     * flow { } = สร้าง Flow เองโดย emit() ค่าออกไปทีละตัว
-     * delay() ไม่บล็อก thread (ต่างจาก Thread.sleep) และหยุดเองเมื่อไม่มีใครฟังแล้ว
      */
     private val today: Flow<LocalDate> = flow {
         while (true) {
             emit(LocalDate.now())
             delay(30_000)
         }
-    }.distinctUntilChanged()  // ค่าเดิมซ้ำ = ไม่ส่งต่อ
+    }.distinctUntilChanged()
 
-    /**
-     * flatMapLatest = ทุกครั้งที่วันที่เปลี่ยน ให้ "สลับ" ไปฟัง query ของวันใหม่ (และเลิกฟังของวันเก่า)
-     * map = แปลงรายการจากฐานข้อมูลเป็น TodayUiState
-     * null = ยังโหลดไม่เสร็จ
-     *
-     * stateIn = แปลง Flow เป็น StateFlow ที่หน้าจอ collect ได้
-     * WhileSubscribed(5000) = ฟังฐานข้อมูลเฉพาะตอนมีหน้าจอดูอยู่ และรอ 5 วินาทีก่อนหยุด
-     *   (หมุนจอใช้เวลาไม่ถึง 5 วิ จะได้ไม่ต้อง query ใหม่)
-     */
     @OptIn(ExperimentalCoroutinesApi::class)
     val todayState: StateFlow<TodayUiState?> = today
         .flatMapLatest { date ->
@@ -105,7 +112,6 @@ class HomeViewModel @Inject constructor(
 
     /**
      * งบของเดือนนี้ (C6) null = ยังไม่ได้ตั้งงบ (หน้าแรกจะไม่แสดงการ์ดงบ)
-     * combine = ยอดของเดือนเปลี่ยน (บันทึก/แก้/ลบรายการ) หรืองบเปลี่ยน → คำนวณสถานะใหม่
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     val monthBudget: StateFlow<BudgetStatus?> = today
@@ -119,8 +125,14 @@ class HomeViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** ค้นหาสลิปใหม่ในอัลบั้มธนาคารเมื่อผู้ใช้กดปุ่ม (C5) */
-    fun scanBankAlbums(onFoundSlips: (List<Uri>) -> Unit) {
+    /**
+     * ค้นหาและนำเข้าสลิปใหม่ในอัลบั้มธนาคารแบบอัตโนมัติ (C5 + E1)
+     * - สลิปที่อ่านยอดได้ (> 0) และไม่ซ้ำ จะถูกบันทึกทันทีพร้อมเดาหมวด
+     * - สลิปที่อ่านยอดไม่ได้หรืออ่านไม่สำเร็จ จะถูกเก็บลง DataStore ไว้ให้ผู้ใช้กดตรวจเอง
+     * - เก็บ [AlbumScanResult.nextScanMillis] ลง DataStore ทุกครั้งที่รอบนี้ทำงานจบสมบูรณ์
+     *   (ไม่เก็บถ้าถูกยกเลิกหรือ throw กลางคัน)
+     */
+    fun scanBankAlbums() {
         if (_scanState.value.isScanning) return
         _scanState.value = AlbumScanUiState(
             isScanning = true,
@@ -128,13 +140,55 @@ class HomeViewModel @Inject constructor(
         )
         viewModelScope.launch {
             try {
-                val result = albumScanner.scanNewSlips()
-                if (result.newSlips.isNotEmpty()) {
-                    _scanState.value = AlbumScanUiState()
-                    onFoundSlips(result.newSlips)
-                } else {
-                    _scanState.value = AlbumScanUiState(statusMessage = formatEmptyScanMessage(result))
+                val scanResult = albumScanner.scanNewSlips()
+                if (scanResult.newSlips.isEmpty()) {
+                    if (scanResult.nextScanMillis > 0L) {
+                        settings.setLastAlbumScanMillis(scanResult.nextScanMillis)
+                    }
+                    _scanState.value = AlbumScanUiState(statusMessage = formatEmptyScanMessage(scanResult))
+                    return@launch
                 }
+
+                val uris = scanResult.newSlips
+                var summary = AutoImportSummary(
+                    remainingCapCount = scanResult.remainingCount,
+                    hasMoreCandidates = scanResult.hasMoreCandidates,
+                )
+                val pendingUris = mutableListOf<Uri>()
+
+                for ((index, uri) in uris.withIndex()) {
+                    val step = index + 1
+                    _scanState.value = AlbumScanUiState(
+                        isScanning = true,
+                        progressCurrent = step,
+                        progressTotal = uris.size,
+                        statusMessage = "กำลังอ่านและบันทึก $step/${uris.size}…",
+                    )
+                    val importResult = slipImporter.importSlip(uri)
+                    summary = summary.record(importResult.toDomainOutcome())
+                    if (importResult is SlipImporter.ImportResult.NoAmount ||
+                        importResult is SlipImporter.ImportResult.Failed
+                    ) {
+                        pendingUris.add(uri)
+                    }
+                }
+
+                // บันทึกรายการค้างตรวจ (อ่านยอดไม่ได้ + อ่านไม่สำเร็จ) แล้วเลื่อนเวลาสแกนไปยัง nextScanMillis เสมอ
+                if (pendingUris.isNotEmpty()) {
+                    settings.addPendingReviewUris(pendingUris.map(Uri::toString))
+                }
+                if (scanResult.nextScanMillis > 0L) {
+                    settings.setLastAlbumScanMillis(scanResult.nextScanMillis)
+                }
+
+                val alerts = slipImporter.budgetAlerts(summary.spendingMonths)
+                val summaryLine = summary.toMessage(initialSkippedDuplicates = scanResult.skippedDuplicates)
+                val fullMessage = (listOf(summaryLine) + alerts).joinToString("\n")
+
+                _scanState.value = AlbumScanUiState(
+                    isScanning = false,
+                    statusMessage = fullMessage,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -145,12 +199,41 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /**
+     * เปิดคิวยืนยันสำหรับรายการค้างตรวจที่เก็บใน DataStore (E1):
+     * - ตัดรูปที่เปิดไม่ได้ (เช่น ถูกลบ) หรือมี slipKey บันทึกไปแล้วออกก่อน
+     * - ลบชุดนี้ออกจาก DataStore แล้วเปิดหน้ายืนยันเฉพาะใบที่ยังต้องตรวจ
+     */
+    fun openPendingReview(onReady: (List<Uri>) -> Unit) {
+        val current = pendingReviewUris.value
+        if (current.isEmpty() || _scanState.value.isScanning || isOpeningPendingReview) return
+        isOpeningPendingReview = true
+        viewModelScope.launch {
+            try {
+                val rawStrings = current.map(Uri::toString)
+                val validUris = slipImporter.filterPendingReviewUris(current)
+                settings.removePendingReviewUris(rawStrings)
+                clearScanMessage()
+                if (validUris.isNotEmpty()) {
+                    onReady(validUris)
+                } else {
+                    _scanState.value = AlbumScanUiState(
+                        statusMessage = "ไม่มีสลิปค้างตรวจที่เปิดได้แล้ว (อาจถูกลบหรือบันทึกไปแล้ว)",
+                    )
+                }
+            } finally {
+                isOpeningPendingReview = false
+            }
+        }
+    }
+
     fun onAlbumPermissionDenied() {
         _scanState.value = AlbumScanUiState(
             statusMessage = "ไม่ได้อนุญาตสิทธิ์อ่านรูป (ยังใช้ปุ่ม \"เพิ่มสลิป\" เลือกเองได้ตามเดิม)",
         )
     }
 
+    /** ล้างเฉพาะข้อความสถานะ ไม่ยุ่งกับรายการค้างตรวจที่บันทึกไว้ใน DataStore */
     fun clearScanMessage() {
         if (!_scanState.value.isScanning && _scanState.value.statusMessage != null) {
             _scanState.value = AlbumScanUiState()
@@ -159,11 +242,18 @@ class HomeViewModel @Inject constructor(
 }
 
 /** ข้อความแจ้งผู้ใช้เมื่อสแกนอัลบั้มแล้วไม่เจอสลิปใหม่ */
-internal fun formatEmptyScanMessage(result: AlbumScanResult): String = when {
-    result.skippedDuplicates > 0 ->
-        "ไม่พบสลิปใหม่ในอัลบั้มธนาคาร (ข้าม ${result.skippedDuplicates} ใบที่บันทึกแล้ว)"
-    result.wasFirstScan ->
-        "ไม่พบสลิปใหม่ในอัลบั้มธนาคารช่วง ${SlipAlbumMatcher.DEFAULT_LOOKBACK_DAYS} วันที่ผ่านมา"
-    else ->
-        "ไม่พบสลิปใหม่ในอัลบั้มธนาคารตั้งแต่สแกนล่าสุด"
+internal fun formatEmptyScanMessage(result: AlbumScanResult): String {
+    val base = when {
+        result.skippedDuplicates > 0 ->
+            "ไม่พบสลิปใหม่ในอัลบั้มธนาคาร (ข้าม ${result.skippedDuplicates} ใบที่บันทึกแล้ว)"
+        result.wasFirstScan ->
+            "ไม่พบสลิปใหม่ในอัลบั้มธนาคารช่วง ${SlipAlbumMatcher.DEFAULT_LOOKBACK_DAYS} วันที่ผ่านมา"
+        else ->
+            "ไม่พบสลิปใหม่ในอัลบั้มธนาคารตั้งแต่สแกนล่าสุด"
+    }
+    return if (result.hasMoreCandidates) {
+        "$base\nยังมีรูปในอัลบั้มเพิ่มเติม กด \"หาสลิปในอัลบั้ม\" อีกครั้งเพื่อตรวจต่อ"
+    } else {
+        base
+    }
 }

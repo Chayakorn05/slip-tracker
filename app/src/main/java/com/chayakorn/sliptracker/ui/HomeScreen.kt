@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -59,7 +61,8 @@ import java.time.ZoneId
 fun HomeScreen(
     message: String?,
     onAddSlipClick: () -> Unit,
-    onSlipsFound: (List<Uri>) -> Unit,
+    onReviewNoAmountSlips: (List<Uri>) -> Unit,
+    onUncategorizedClick: () -> Unit,
     onMonthClick: () -> Unit,
     onDataClick: () -> Unit,
     onTransactionClick: (Long) -> Unit,
@@ -69,6 +72,8 @@ fun HomeScreen(
     val today by viewModel.todayState.collectAsStateWithLifecycle()
     val budget by viewModel.monthBudget.collectAsStateWithLifecycle()
     val scanState by viewModel.scanState.collectAsStateWithLifecycle()
+    val uncategorizedCount by viewModel.uncategorizedCount.collectAsStateWithLifecycle()
+    val pendingReviewUris by viewModel.pendingReviewUris.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var showPermissionDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -76,7 +81,7 @@ fun HomeScreen(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted || hasAlbumReadPermission(context)) {
-            viewModel.scanBankAlbums(onSlipsFound)
+            viewModel.scanBankAlbums()
         } else {
             viewModel.onAlbumPermissionDenied()
         }
@@ -97,10 +102,18 @@ fun HomeScreen(
         isScanningAlbums = scanState.isScanning,
         onScanAlbumsClick = {
             if (hasAlbumReadPermission(context)) {
-                viewModel.scanBankAlbums(onSlipsFound)
+                viewModel.scanBankAlbums()
             } else {
                 showPermissionDialog = true
             }
+        },
+        scanProgress = scanState.progress,
+        pendingReviewCount = pendingReviewUris.size,
+        onPendingReviewClick = { viewModel.openPendingReview(onReviewNoAmountSlips) },
+        uncategorizedCount = uncategorizedCount,
+        onUncategorizedClick = {
+            viewModel.clearScanMessage()
+            onUncategorizedClick()
         },
     )
 
@@ -151,7 +164,7 @@ private fun hasAlbumReadPermission(context: Context): Boolean {
 }
 
 /**
- * หน้าแรก (ส่วนวาดล้วน): ยอดรวมวันนี้ + ปุ่ม + รายการวันนี้
+ * หน้าแรก (ส่วนวาดล้วน): ยอดรวมวันนี้ + ปุ่ม + ชิปรอเลือกหมวด + รายการวันนี้
  *
  * @param today null = กำลังโหลด
  * @param budget งบของเดือนนี้ null = ยังไม่ได้ตั้งงบ (ไม่แสดงการ์ดงบ)
@@ -168,6 +181,11 @@ fun HomeContent(
     modifier: Modifier = Modifier,
     isScanningAlbums: Boolean = false,
     onScanAlbumsClick: () -> Unit = {},
+    scanProgress: Pair<Int, Int>? = null,
+    pendingReviewCount: Int = 0,
+    onPendingReviewClick: () -> Unit = {},
+    uncategorizedCount: Int = 0,
+    onUncategorizedClick: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -198,12 +216,41 @@ fun HomeContent(
             enabled = !isScanningAlbums,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(if (isScanningAlbums) "กำลังค้นหาสลิปในอัลบั้ม..." else "หาสลิปในอัลบั้ม")
+            Text(
+                when {
+                    !isScanningAlbums -> "หาสลิปในอัลบั้ม"
+                    scanProgress != null -> "กำลังอ่านและบันทึก ${scanProgress.first}/${scanProgress.second}…"
+                    else -> "กำลังค้นหาสลิปในอัลบั้ม..."
+                },
+            )
+        }
+        if (scanProgress != null && scanProgress.second > 0) {
+            LinearProgressIndicator(
+                progress = { scanProgress.first.toFloat() / scanProgress.second.toFloat() },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         TextButton(onClick = onDataClick) { Text("สำรอง / ส่งออกข้อมูล") }
 
+        if (uncategorizedCount > 0) {
+            AssistChip(
+                onClick = onUncategorizedClick,
+                label = { Text("รอเลือกหมวด ($uncategorizedCount)") },
+            )
+        }
+
         if (message != null) {
             Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        }
+
+        if (pendingReviewCount > 0) {
+            OutlinedButton(
+                onClick = onPendingReviewClick,
+                enabled = !isScanningAlbums,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("อ่านยอดไม่ได้ ($pendingReviewCount) — ตรวจเอง")
+            }
         }
 
         Text("รายการวันนี้", style = MaterialTheme.typography.titleMedium)
@@ -260,10 +307,6 @@ private fun TodayTotalCard(today: TodayUiState?) {
 
 /**
  * รายการแบบ LazyColumn
- *
- * Column ธรรมดาสร้าง UI ของทุกแถวทันที ถ้ามี 1,000 แถวก็สร้าง 1,000 แถว
- * LazyColumn สร้างเฉพาะแถวที่มองเห็นบนจอ เลื่อนไปค่อยสร้างเพิ่ม (เหมือน VirtualizingStackPanel ใน WPF)
- * ข้อห้าม: ห้ามวาง LazyColumn ใน Column ที่ใช้ verticalScroll เพราะความสูงจะไม่จำกัด แอปจะ crash
  */
 @Composable
 private fun TransactionList(
@@ -275,7 +318,6 @@ private fun TransactionList(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(bottom = 16.dp),
     ) {
-        // key = บอก Compose ว่าแถวไหนคือรายการไหน (ใช้ id) เวลารายการเพิ่ม/ลบ จะได้ไม่วาดใหม่ทั้งหมด
         items(items, key = { it.id }) { tx ->
             TransactionRow(tx, onClick = { onTransactionClick(tx.id) })
             HorizontalDivider()
@@ -305,6 +347,7 @@ private fun HomeContentPreview() {
             onMonthClick = {},
             onDataClick = {},
             onTransactionClick = {},
+            uncategorizedCount = 3,
         )
     }
 }

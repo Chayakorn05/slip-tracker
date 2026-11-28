@@ -144,4 +144,12 @@ interface TransactionDao {
     /** ทุกรายการ ใหม่สุดอยู่บน */
     @Query("SELECT * FROM transactions ORDER BY txnTime DESC")
     fun observeAll(): Flow<List<TransactionEntity>>
+
+    /** จำนวนรายการของหมวดที่ระบุ (ใช้แสดง "รอเลือกหมวด (n)" บนหน้าแรก E1) */
+    @Query("SELECT COUNT(*) FROM transactions WHERE category = :category")
+    fun observeCountByCategory(category: String): Flow<Int>
+
+    /** รายการทั้งหมดของหมวดที่ระบุ เรียงใหม่สุดอยู่บน (หน้า "รอเลือกหมวด" E1) */
+    @Query("SELECT * FROM transactions WHERE category = :category ORDER BY txnTime DESC, id DESC")
+    fun observeByCategory(category: String): Flow<List<TransactionEntity>>
 }

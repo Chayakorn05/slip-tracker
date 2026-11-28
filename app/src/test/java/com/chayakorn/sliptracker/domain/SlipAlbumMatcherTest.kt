@@ -52,4 +52,66 @@ class SlipAlbumMatcherTest {
         val expected = lastScan - 5 * 60 * 1000L
         assertEquals(expected, SlipAlbumMatcher.cutoffMillis(lastScanMillis = lastScan, nowMillis = lastScan + 60_000L))
     }
+
+    @Test
+    fun `nextScanMillis uses scanStartedAtMillis when all candidates examined without hitting caps`() {
+        val scanStarted = 1_800_000_500_000L
+        val timestamps = listOf(1_800_000_100_000L, 1_800_000_200_000L, 1_800_000_300_000L)
+
+        assertEquals(
+            scanStarted,
+            SlipAlbumMatcher.nextScanMillis(
+                candidateDateAddedMillis = timestamps,
+                examinedCount = 3,
+                scanStartedAtMillis = scanStarted,
+                hitCandidateLimit = false,
+                hitMaxNew = false,
+            ),
+        )
+        assertEquals(
+            scanStarted,
+            SlipAlbumMatcher.nextScanMillis(
+                candidateDateAddedMillis = emptyList(),
+                examinedCount = 0,
+                scanStartedAtMillis = scanStarted,
+                hitCandidateLimit = false,
+                hitMaxNew = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `nextScanMillis uses last examined candidate timestamp when capped by maxNew or candidateLimit`() {
+        val scanStarted = 1_800_000_900_000L
+        val timestamps = listOf(
+            1_800_000_100_000L,
+            1_800_000_200_000L,
+            1_800_000_300_000L,
+            1_800_000_400_000L,
+        )
+
+        // ชนเพดาน maxNew หลังตรวจไป 2 ใบแรก (เรียงเก่าสุดก่อน) → เก็บเวลาใบที่ 2 เพื่อไปต่อใบที่ 3 รอบหน้า
+        assertEquals(
+            1_800_000_200_000L,
+            SlipAlbumMatcher.nextScanMillis(
+                candidateDateAddedMillis = timestamps,
+                examinedCount = 2,
+                scanStartedAtMillis = scanStarted,
+                hitCandidateLimit = false,
+                hitMaxNew = true,
+            ),
+        )
+
+        // ชนเพดาน candidateLimit (เช่น 500 ใบ) หลังตรวจครบทั้งชุด → เก็บเวลาใบสุดท้ายในชุดเพื่อเลื่อนหน้าต่าง
+        assertEquals(
+            1_800_000_400_000L,
+            SlipAlbumMatcher.nextScanMillis(
+                candidateDateAddedMillis = timestamps,
+                examinedCount = 4,
+                scanStartedAtMillis = scanStarted,
+                hitCandidateLimit = true,
+                hitMaxNew = false,
+            ),
+        )
+    }
 }

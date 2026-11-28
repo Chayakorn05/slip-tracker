@@ -150,7 +150,7 @@ data class TransactionEntity(
 3. ตัดค่า `0.00` (ค่าธรรมเนียม)
 4. เลือกค่าในบรรทัดที่ **สูงที่สุด** (`boundingBox`) ถ้าสูงเท่ากันเลือกค่ามากกว่า
    - **สำคัญ:** เทียบความสูงเฉพาะบรรทัดที่ผ่านข้อ 2 เท่านั้น สลิปกรุงไทยจริงมีไอคอน `e` (สูง 75) และคำไทยมั่ว ๆ (สูง 71) ที่สูงกว่าบรรทัดยอดเงิน (65)
-5. ผู้ใช้ต้องยืนยันเสมอ
+5. เดิมผู้ใช้ต้องยืนยันทุกใบ ตั้งแต่ E1 สลิปจากการสแกนอัลบั้ม (และปุ่ม "บันทึกที่เหลือทั้งหมด") บันทึกอัตโนมัติเมื่ออ่านยอดได้ ส่วนใบที่อ่านยอดไม่ได้ต้องให้ผู้ใช้ตรวจเองเสมอ (ห้ามบันทึก 0 บาท) และแก้ไขภายหลังได้ทุกรายการ
 
 เขียนเป็นฟังก์ชันล้วนใน `domain/` พร้อม unit test 15 ข้อ (รวมข้อความ OCR จริงจากสลิปกรุงไทย ที่เปลี่ยนรหัสอ้างอิง เลขบัญชี และชื่อเป็นค่าปลอมแล้ว)
 
@@ -189,8 +189,8 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 ```
 
 ### Test
-- **Unit test (รันบนคอม):** 132 ข้อ ใน `app/src/test` → `.\gradlew.bat :app:testDebugUnitTest` (GitHub Actions รันให้ทุก PR)
-- **Instrumented test (รันบน emulator):** 41 ข้อ (DAO 10 + Migration 3 + รูปย่อ/ลบ/เลิกทำ 6 + สำรอง/กู้คืน 7 + Tesseract 1 + Compose UI 14) ใน `app/src/androidTest` → `$env:ANDROID_SERIAL = 'emulator-5554'; .\gradlew.bat :app:connectedDebugAndroidTest`
+- **Unit test (รันบนคอม):** 140 ข้อ ใน `app/src/test` → `.\gradlew.bat :app:testDebugUnitTest` (GitHub Actions รันให้ทุก PR)
+- **Instrumented test (รันบน emulator):** 45 ข้อ (DAO, Migration, รูปย่อ/ลบ/เลิกทำ, สำรอง/กู้คืน, Tesseract และ Compose UI) ใน `app/src/androidTest` → `$env:ANDROID_SERIAL = 'emulator-5554'; .\gradlew.bat :app:connectedDebugAndroidTest`
   (อย่ารันตอนมือถือจริงต่ออยู่โดยไม่ระบุ `ANDROID_SERIAL` เพราะ Gradle จะถอนแอปแล้วติดตั้งใหม่ ข้อมูลในแอปจะหาย; หรือรันเฉพาะ UI test ด้วย `adb -s emulator-5554 shell am instrument -w -e package com.chayakorn.sliptracker.ui com.chayakorn.sliptracker.test/androidx.test.runner.AndroidJUnitRunner`)
 
 ---
@@ -255,6 +255,7 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 ### ทำแล้วหลัง MVP
 | PR | งาน |
 |---|---|
+| E1 | **บันทึกสลิปอัตโนมัติ (`ml/SlipImporter.kt`):** pipeline นำเข้าสลิป 1 ใบใช้ร่วมกันทั้งหน้ายืนยัน การสแกนอัลบั้ม และปุ่ม "บันทึกที่เหลือทั้งหมด" (เช็กซ้ำก่อนรัน OCR, อ่านยอดไม่ได้ → ไม่บันทึก) / สแกนอัลบั้มบันทึกให้เลยพร้อม progress และสรุป "บันทึกแล้ว X · รอเลือกหมวด Y · ซ้ำ Z · อ่านยอดไม่ได้ W" + เตือนงบ / ชิป "รอเลือกหมวด (n)" → หน้ารายการ `ไม่ระบุ` → bottom sheet แตะหมวดครั้งเดียว / ชิป "อ่านยอดไม่ได้ (n) — ตรวจเอง" เก็บ Uri ใน DataStore ถาวร / สแกนไล่จากเก่าไปใหม่และเลื่อนเวลาสแกนไปแค่ใบที่อ่านจริง (กันสลิปหายเมื่อติดเพดาน) / `ImageTimeReader` อ่าน `DATE_MODIFIED` ของ MediaStore เมื่อไม่มีเวลาอื่น / โค้ดส่วนใหญ่เขียนโดย Antigravity CLI แล้ว Claude ตรวจ แก้ compile error และบั๊ก 3 ข้อจากรีวิว ทดสอบ end-to-end บน emulator ด้วย release APK |
 | #1 | MVP ขั้น 0–10 |
 | #2 | GitHub Actions รัน unit test, `.gitattributes` (`gradlew` เป็น LF และ executable), README พร้อมภาพหน้าจอ |
 | #3 | **Process death:** คิวสลิป ค่าในฟอร์ม และผลสรุป เก็บใน `SavedStateHandle` ทดสอบด้วย `adb shell am kill` แล้ว (พบว่าสิทธิ์อ่านรูปของ Photo Picker ยังอยู่หลัง process death บน Android 16) |

@@ -130,4 +130,10 @@ class TransactionRepository(
 
     /** ประวัติ (ผู้รับ → หมวด) เรียงจากล่าสุดไปเก่าสุด สำหรับจัดหมวดอัตโนมัติ (C4) */
     suspend fun receiverCategoryHistory(): List<ReceiverCategory> = dao.receiverCategoryHistory(UNCATEGORIZED)
+
+    /** จำนวนรายการที่ยังเป็น "ไม่ระบุ" (E1) */
+    fun observeUncategorizedCount(): Flow<Int> = dao.observeCountByCategory(UNCATEGORIZED)
+
+    /** รายการที่ยังเป็น "ไม่ระบุ" เรียงจากใหม่สุดไปเก่าสุด (E1) */
+    fun observeUncategorized(): Flow<List<TransactionEntity>> = dao.observeByCategory(UNCATEGORIZED)
 }

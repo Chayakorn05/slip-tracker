@@ -207,4 +207,72 @@ class HomeContentTest {
 
         composeRule.onNodeWithText("กำลังค้นหาสลิปในอัลบั้ม...").assertIsDisplayed().assertIsNotEnabled()
     }
+
+    @Test
+    fun uncategorizedChip_showsCountWhenPositiveAndTriggersCallback() {
+        var clicked = false
+
+        composeRule.setContent {
+            SlipTrackerTheme {
+                HomeContent(
+                    today = TodayUiState(date = testDate, items = emptyList()),
+                    budget = null,
+                    message = null,
+                    onAddSlipClick = {},
+                    onMonthClick = {},
+                    onDataClick = {},
+                    onTransactionClick = {},
+                    uncategorizedCount = 5,
+                    onUncategorizedClick = { clicked = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("รอเลือกหมวด (5)").assertIsDisplayed().performClick()
+        assertTrue(clicked)
+    }
+
+    @Test
+    fun uncategorizedChip_isHiddenWhenCountIsZero() {
+        composeRule.setContent {
+            SlipTrackerTheme {
+                HomeContent(
+                    today = TodayUiState(date = testDate, items = emptyList()),
+                    budget = null,
+                    message = null,
+                    onAddSlipClick = {},
+                    onMonthClick = {},
+                    onDataClick = {},
+                    onTransactionClick = {},
+                    uncategorizedCount = 0,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("รอเลือกหมวด", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun pendingReviewButton_showsCountIndependentlyOfMessageAndTriggersCallback() {
+        var clicked = false
+
+        composeRule.setContent {
+            SlipTrackerTheme {
+                HomeContent(
+                    today = TodayUiState(date = testDate, items = emptyList()),
+                    budget = null,
+                    message = null,
+                    onAddSlipClick = {},
+                    onMonthClick = {},
+                    onDataClick = {},
+                    onTransactionClick = {},
+                    pendingReviewCount = 3,
+                    onPendingReviewClick = { clicked = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("อ่านยอดไม่ได้ (3) — ตรวจเอง").assertIsDisplayed().performClick()
+        assertTrue(clicked)
+    }
 }

@@ -1,46 +1,28 @@
 package com.chayakorn.sliptracker.ui
 
-import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.AmountInput
+import com.chayakorn.sliptracker.domain.AutoImportSummary
 import com.chayakorn.sliptracker.domain.BatchSummary
-import com.chayakorn.sliptracker.domain.BudgetStatus
 import com.chayakorn.sliptracker.domain.CategorySource
-import com.chayakorn.sliptracker.domain.CategorySuggester
-import com.chayakorn.sliptracker.domain.ImageTime
 import com.chayakorn.sliptracker.domain.OcrBlock
-import com.chayakorn.sliptracker.domain.SlipKey
-import com.chayakorn.sliptracker.domain.SlipParser
-import com.chayakorn.sliptracker.domain.ThaiDateFormat
-import com.chayakorn.sliptracker.domain.ThaiSlipParser
-import com.chayakorn.sliptracker.domain.TimeRange
 import com.chayakorn.sliptracker.domain.TimeSource
-import com.chayakorn.sliptracker.domain.TxnTimeResolver
 import com.chayakorn.sliptracker.domain.UNCATEGORIZED
 import com.chayakorn.sliptracker.domain.isSpending
-import com.chayakorn.sliptracker.ml.ImageTimeReader
-import com.chayakorn.sliptracker.ml.QrReader
-import com.chayakorn.sliptracker.ml.TextReader
-import com.chayakorn.sliptracker.ml.ThaiTextReader
+import com.chayakorn.sliptracker.ml.SlipImporter
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -57,6 +39,8 @@ data class SlipUiState(
     val imageUri: Uri? = null,
     val isProcessing: Boolean = false,
     val isSaving: Boolean = false,
+    val isBatchImporting: Boolean = false,
+    val batchStatusMessage: String? = null,
 
     // คิวสลิป (ขั้นที่ 10): กำลังดูใบที่ queuePosition จากทั้งหมด queueSize ใบ
     val queuePosition: Int = 0,
@@ -88,11 +72,11 @@ data class SlipUiState(
     /** ยอดเงินหน่วยสตางค์ที่แปลงจากช่องกรอก (null = ข้อความใช้ไม่ได้) */
     val amountSatang: Long? get() = AmountInput.parse(amountText)
 
-    /** ยังมีใบถัดไปในคิวไหม (ใช้เปลี่ยนข้อความปุ่ม) */
+    /** ยังมีใบถัดไปในคิวไหม (ใช้เปลี่ยนข้อความปุ่ม และแสดงปุ่ม "บันทึกที่เหลือทั้งหมด") */
     val hasNext: Boolean get() = queuePosition < queueSize
 
     val canSave: Boolean
-        get() = !isProcessing && !isSaving && alreadySaved == null &&
+        get() = !isProcessing && !isSaving && !isBatchImporting && alreadySaved == null &&
             slipKey != null && amountSatang != null && dateTime != null
 }
 
@@ -111,18 +95,12 @@ private data class SlipDraft(
 /**
  * ViewModel = "สมอง" ของหน้าจอ เก็บ state และทำงานที่ไม่เกี่ยวกับการวาด
  * - รอดตอนหมุนจอ, งานใน viewModelScope ถูกยกเลิกเองเมื่อปิดหน้าจอจริง
- * - @HiltViewModel (D1) = Hilt ฉีด Repository, Settings, SavedStateHandle และ @ApplicationContext ให้
- *
- * SavedStateHandle (A5): ViewModel รอดตอนหมุนจอ แต่ "ไม่รอด" ถ้าระบบปิดแอปทิ้งตอนอยู่เบื้องหลัง
- * (process death เช่น เปิดกล้องหรือเกมแล้วหน่วยความจำไม่พอ) ค่าที่ใส่ใน SavedStateHandle
- * ระบบจะเก็บลงดิสก์ให้ และส่งคืนมาตอนผู้ใช้กลับมาที่แอป
- * ข้อจำกัด: เก็บได้เฉพาะข้อมูลเล็ก ๆ ที่แปลงเป็น Bundle ได้ (ตัวเลข, String, Uri, ArrayList ฯลฯ)
+ * - @HiltViewModel (D1) = Hilt ฉีด Repository, SlipImporter และ SavedStateHandle ให้
  */
 @HiltViewModel
 class SlipViewModel @Inject constructor(
-    @param:ApplicationContext private val appContext: Context,
     private val repository: TransactionRepository,
-    private val settings: SettingsRepository,
+    private val slipImporter: SlipImporter,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
 
@@ -136,6 +114,9 @@ class SlipViewModel @Inject constructor(
     private var queue: List<Uri> = emptyList()
     private var currentIndex = 0
     private var summary = BatchSummary()
+    private var autoSummary = AutoImportSummary()
+    private var usedAutoImport = false
+    private var batchBanner: String? = null
 
     /** เดือนของสลิปรายจ่ายที่บันทึกในชุดนี้ ไว้เช็กงบตอนจบ (C6) */
     private var savedMonths: Set<YearMonth> = emptySet()
@@ -147,7 +128,6 @@ class SlipViewModel @Inject constructor(
         restoreProgress()
 
         // ทุกครั้งที่ state เปลี่ยน ให้สำเนาค่าในฟอร์มลง SavedStateHandle
-        // (collect = ฟัง Flow ไปเรื่อย ๆ จนกว่า ViewModel จะถูกล้าง)
         viewModelScope.launch {
             _uiState.collect { saveDraft(it) }
         }
@@ -162,6 +142,9 @@ class SlipViewModel @Inject constructor(
         queue = uris.distinct()
         currentIndex = 0
         summary = BatchSummary()
+        autoSummary = AutoImportSummary()
+        usedAutoImport = false
+        batchBanner = null
         savedMonths = emptySet()
         pendingDraft = null
         saveProgress()
@@ -175,29 +158,18 @@ class SlipViewModel @Inject constructor(
             saveProgress()
             processCurrent()
         } else {
-            clearSavedState()  // จบคิวแล้ว ไม่ต้องกู้คืนอะไรอีก
-            val months = savedMonths
-            viewModelScope.launch {
-                // ต่อข้อความเตือนงบ (ถ้ามี) ไว้บรรทัดถัดจากข้อความสรุป
-                val message = (listOf(summary.toMessage()) + budgetAlerts(months)).joinToString("\n")
-                _uiState.value = SlipUiState(finished = true, message = message)
-            }
+            finishWithSummary()
         }
     }
 
-    /**
-     * เช็กงบของทุกเดือนที่เพิ่งบันทึกสลิปไป (C6) คืนข้อความเตือนของเดือนที่ใช้ถึง 80% หรือเกินงบ
-     * เช็กตอนจบทั้งชุด ไม่ใช่ทีละใบ จะได้ไม่เตือนซ้ำหลายรอบระหว่างบันทึกหลายใบ
-     * ถ้าอ่านงบหรือยอดไม่ได้ ไม่ต้องเตือน (การบันทึกสำเร็จไปแล้ว ไม่ควรล้มเพราะเรื่องนี้)
-     */
-    private suspend fun budgetAlerts(months: Set<YearMonth>): List<String> {
-        if (months.isEmpty()) return emptyList()
-        val budget = attempt { settings.monthlyBudgetSatang.first() }.getOrNull() ?: return emptyList()
-        return months.sorted().mapNotNull { month ->
-            attempt {
-                val spent = repository.total(TimeRange.ofMonth(month, ZoneId.systemDefault()))
-                BudgetStatus.of(spent, budget)?.alertMessage(ThaiDateFormat.monthYear(month))
-            }.getOrNull()
+    private fun finishWithSummary() {
+        clearSavedState()  // จบคิวแล้ว ไม่ต้องกู้คืนอะไรอีก
+        val months = if (usedAutoImport) autoSummary.spendingMonths else savedMonths
+        val summaryLine = if (usedAutoImport) autoSummary.toMessage() else summary.toMessage()
+        viewModelScope.launch {
+            // ต่อข้อความเตือนงบ (ถ้ามี) ไว้บรรทัดถัดจากข้อความสรุป
+            val message = (listOf(summaryLine) + slipImporter.budgetAlerts(months)).joinToString("\n")
+            _uiState.value = SlipUiState(finished = true, message = message)
         }
     }
 
@@ -212,11 +184,21 @@ class SlipViewModel @Inject constructor(
         savedState[KEY_SUM_SKIPPED] = summary.skipped
         savedState[KEY_SUM_DUPLICATES] = summary.duplicates
         savedState[KEY_SUM_MONTHS] = ArrayList(savedMonths.map { it.toString() })  // เช่น "2026-11"
+        savedState[KEY_USED_AUTO_IMPORT] = usedAutoImport
+        savedState[KEY_AUTO_SAVED] = autoSummary.saved
+        savedState[KEY_AUTO_TOTAL] = autoSummary.savedTotalSatang
+        savedState[KEY_AUTO_UNCATEGORIZED] = autoSummary.uncategorized
+        savedState[KEY_AUTO_DUPLICATES] = autoSummary.duplicates
+        savedState[KEY_AUTO_NO_AMOUNT] = autoSummary.noAmount
+        savedState[KEY_AUTO_FAILED] = autoSummary.failed
+        savedState[KEY_AUTO_SKIPPED] = autoSummary.skipped
+        savedState[KEY_AUTO_MONTHS] = ArrayList(autoSummary.spendingMonths.map { it.toString() })
+        savedState[KEY_BATCH_BANNER] = batchBanner
     }
 
     /** สำเนาค่าในฟอร์มของใบปัจจุบัน (ข้ามตอนยังไม่มีรูป หรือกำลังอ่านสลิป เพราะฟอร์มยังว่าง) */
     private fun saveDraft(state: SlipUiState) {
-        if (state.imageUri == null || state.isProcessing) return
+        if (state.imageUri == null || state.isProcessing || state.isBatchImporting) return
         savedState[KEY_DRAFT_INDEX] = currentIndex  // ฟอร์มนี้เป็นของใบที่เท่าไร
         savedState[KEY_DRAFT_SLIP_KEY] = state.slipKey
         savedState[KEY_DRAFT_AMOUNT] = state.amountText
@@ -243,6 +225,19 @@ class SlipViewModel @Inject constructor(
             duplicates = savedState[KEY_SUM_DUPLICATES] ?: 0,
         )
         savedMonths = savedState.get<ArrayList<String>>(KEY_SUM_MONTHS).orEmpty().map(YearMonth::parse).toSet()
+        usedAutoImport = savedState[KEY_USED_AUTO_IMPORT] ?: false
+        autoSummary = AutoImportSummary(
+            saved = savedState[KEY_AUTO_SAVED] ?: 0,
+            savedTotalSatang = savedState[KEY_AUTO_TOTAL] ?: 0L,
+            uncategorized = savedState[KEY_AUTO_UNCATEGORIZED] ?: 0,
+            duplicates = savedState[KEY_AUTO_DUPLICATES] ?: 0,
+            noAmount = savedState[KEY_AUTO_NO_AMOUNT] ?: 0,
+            failed = savedState[KEY_AUTO_FAILED] ?: 0,
+            skipped = savedState[KEY_AUTO_SKIPPED] ?: 0,
+            spendingMonths = savedState.get<ArrayList<String>>(KEY_AUTO_MONTHS).orEmpty().map(YearMonth::parse).toSet(),
+        )
+        batchBanner = savedState[KEY_BATCH_BANNER]
+
         // ฟอร์มที่เก็บไว้ต้องเป็นของใบเดียวกันเท่านั้น
         if (savedState.get<Int>(KEY_DRAFT_INDEX) == index) {
             pendingDraft = SlipDraft(
@@ -263,88 +258,47 @@ class SlipViewModel @Inject constructor(
         savedState.keys().forEach { savedState.remove<Any>(it) }
     }
 
-    /** อ่านสลิปใบปัจจุบันในคิว: ล้างฟอร์ม แล้วอ่าน QR, OCR, เวลาไฟล์, hash ของไฟล์ พร้อมกัน */
+    /** อ่านสลิปใบปัจจุบันในคิวผ่าน [SlipImporter.readForConfirm] (ใช้โค้ดอ่านร่วมกัน) */
     private fun processCurrent() {
         val uri = queue[currentIndex]
         processJob?.cancel()
         _uiState.value = SlipUiState(
             imageUri = uri,
             isProcessing = true,
+            batchStatusMessage = batchBanner,
             queuePosition = currentIndex + 1,
             queueSize = queue.size,
         )
 
         processJob = viewModelScope.launch {
-            val context = appContext
-
-            val qrJob = async { attempt { QrReader.read(context, uri) } }
-            val ocrJob = async { attempt { TextReader.read(context, uri) } }
-            val thaiOcrJob = async { attempt { ThaiTextReader.read(context, uri) } }
-            val timeJob = async { attempt { ImageTimeReader.read(context, uri) } }
-            val hashJob = async {
-                attempt {
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use(SlipKey::sha256)
-                    }
-                }
-            }
-
-            val qr = qrJob.await()
-            val ocr = ocrJob.await()
-            val thaiOcr = thaiOcrJob.await()
-            val imageTime: Result<ImageTime?> = timeJob.await()
-            val hash = hashJob.await()
-
             // ฟอร์มที่กู้คืนมาจาก process death (ถ้ามี) ใช้ครั้งเดียวแล้วทิ้ง
             val draft = pendingDraft
             pendingDraft = null
 
-            // กันซ้ำ: สร้าง key แล้วถามฐานข้อมูลว่าเคยบันทึกหรือยัง
-            // ถ้าอ่านไฟล์ไม่ได้แล้ว (สิทธิ์ของ Photo Picker อาจหมดหลังแอปถูกปิด) ใช้ key ที่เคยคำนวณไว้แทน
-            val qrTexts = qr.getOrDefault(emptyList())
-            val slipKey = SlipKey.of(qrTexts, hash.getOrNull()) ?: draft?.slipKey
-            val alreadySaved = slipKey?.let { repository.findBySlipKey(it) }
-
-            val blocks = ocr.getOrDefault(emptyList())
-            val lines = blocks.flatMap { it.lines }
-            val thaiLines = thaiOcr.getOrDefault(emptyList())
-            val amount = SlipParser.parseAmount(lines)
-            val time = TxnTimeResolver.resolve(lines, imageTime.getOrNull(), LocalDateTime.now(), thaiLines)
-            val receiver = ThaiSlipParser.parseReceiver(thaiLines)
-            // C4: จัดหมวดอัตโนมัติจากชื่อบัญชีตัวเองและประวัติผู้รับ (ถ้าดึงข้อมูลไม่ได้ก็ข้าม ไม่ให้กระทบการบันทึก)
-            val suggestion = if (draft == null && !receiver.isNullOrBlank()) {
-                val ownNames = attempt { settings.getOwnAccountNames() }.getOrDefault(emptyList())
-                val history = attempt { repository.receiverCategoryHistory() }.getOrDefault(emptyList())
-                CategorySuggester.suggest(receiver, ownNames, history)
-            } else {
-                null
-            }
-
-            val errors = listOfNotNull(
-                qr.exceptionOrNull()?.let { "อ่าน QR ไม่สำเร็จ: ${it.message}" },
-                ocr.exceptionOrNull()?.let { "OCR ไม่สำเร็จ: ${it.message}" },
-                thaiOcr.exceptionOrNull()?.let { "OCR ภาษาไทยไม่สำเร็จ: ${it.message}" },
-                imageTime.exceptionOrNull()?.let { "อ่านเวลาของไฟล์ไม่สำเร็จ: ${it.message}" },
-                if (slipKey == null) "สร้างตัวกันซ้ำไม่ได้ (ไม่มี QR และอ่านไฟล์ไม่ได้) จึงบันทึกไม่ได้" else null,
+            val read = slipImporter.readForConfirm(
+                uri = uri,
+                fallbackSlipKey = draft?.slipKey,
+                suggestCategory = draft == null,
             )
+            val alreadySaved = read.slipKey?.let { repository.findBySlipKey(it) }
 
             // ถ้ามีฟอร์มที่ผู้ใช้แก้ไว้ ใช้ค่านั้นแทนค่าที่แอปเดา
             _uiState.update {
                 it.copy(
                     isProcessing = false,
-                    slipKey = slipKey,
+                    slipKey = read.slipKey,
                     alreadySaved = alreadySaved,
-                    amountText = draft?.amountText ?: amount?.let(AmountInput::formatForInput).orEmpty(),
-                    dateTime = draft?.dateTime ?: time.dateTime,
-                    timeSource = draft?.timeSource ?: time.source,
-                    receiver = draft?.receiver ?: receiver.orEmpty(),
-                    category = if (draft != null) draft.category else suggestion?.category,
-                    categorySource = if (draft != null) draft.categorySource else suggestion?.source,
+                    amountText = draft?.amountText ?: read.amountSatang?.let(AmountInput::formatForInput).orEmpty(),
+                    dateTime = draft?.dateTime ?: read.resolvedTime.dateTime,
+                    timeSource = draft?.timeSource ?: read.resolvedTime.source,
+                    receiver = draft?.receiver ?: read.receiver.orEmpty(),
+                    category = if (draft != null) draft.category else read.categorySuggestion?.category,
+                    categorySource = if (draft != null) draft.categorySource else read.categorySuggestion?.source,
                     note = draft?.note.orEmpty(),
-                    qrTexts = qrTexts,
-                    ocrBlocks = blocks,
-                    thaiOcrLines = thaiLines,
-                    readErrors = errors,
+                    qrTexts = read.qrTexts,
+                    ocrBlocks = read.ocrBlocks,
+                    thaiOcrLines = read.thaiOcrLines,
+                    readErrors = read.readErrors,
                 )
             }
         }
@@ -377,9 +331,15 @@ class SlipViewModel @Inject constructor(
 
     /** ข้ามใบนี้ (หรือกด "ถัดไป" ที่สลิปซ้ำ) แล้วไปใบถัดไป */
     fun onSkip() {
-        if (queue.isEmpty()) return
+        if (queue.isEmpty() || _uiState.value.isBatchImporting) return
         processJob?.cancel()
-        summary = if (_uiState.value.alreadySaved != null) summary.withDuplicate() else summary.withSkipped()
+        if (_uiState.value.alreadySaved != null) {
+            summary = summary.withDuplicate()
+            autoSummary = autoSummary.withDuplicate()
+        } else {
+            summary = summary.withSkipped()
+            autoSummary = autoSummary.withSkipped()
+        }
         goToNext()
     }
 
@@ -396,7 +356,6 @@ class SlipViewModel @Inject constructor(
         viewModelScope.launch {
             val entity = TransactionEntity(
                 slipKey = slipKey,
-                // LocalDateTime (ไม่มี time zone) → epoch millis โดยถือว่าเป็นเวลาท้องถิ่นของเครื่อง
                 txnTime = dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
                 amountSatang = amount,
                 category = state.category ?: UNCATEGORIZED,
@@ -405,20 +364,22 @@ class SlipViewModel @Inject constructor(
                 imageUri = state.imageUri?.toString(),
             )
 
-            summary = try {
-                // ส่งรูปสลิปไปด้วย Repository จะทำรูปย่อเก็บไว้ในแอป (A4)
+            try {
                 when (repository.add(entity, sourceImage = state.imageUri)) {
                     is TransactionRepository.AddResult.Added -> {
-                        // โอนเข้าบัญชีตัวเองไม่กระทบงบ จึงไม่ต้องเช็กงบของเดือนนั้นเพราะสลิปใบนี้
-                        if (isSpending(entity.category)) savedMonths = savedMonths + YearMonth.from(dateTime)
-                        summary.withSaved(amount)
+                        val month = YearMonth.from(dateTime)
+                        if (isSpending(entity.category)) savedMonths = savedMonths + month
+                        summary = summary.withSaved(amount)
+                        autoSummary = autoSummary.withSaved(amount, entity.category, month)
                     }
-                    TransactionRepository.AddResult.Duplicate -> summary.withDuplicate()
+                    TransactionRepository.AddResult.Duplicate -> {
+                        summary = summary.withDuplicate()
+                        autoSummary = autoSummary.withDuplicate()
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // บันทึกไม่สำเร็จ: คงฟอร์มไว้ให้ลองใหม่
                 _uiState.update { it.copy(isSaving = false, readErrors = it.readErrors + "บันทึกไม่สำเร็จ: ${e.message}") }
                 return@launch
             }
@@ -427,15 +388,105 @@ class SlipViewModel @Inject constructor(
         }
     }
 
-    /** รันงานแล้วห่อผลเป็น Result โดยไม่กลืน CancellationException */
-    private suspend fun <T> attempt(block: suspend () -> T): Result<T> =
-        try {
-            Result.success(block())
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
+    /**
+     * บันทึกที่เหลือทั้งหมด (E1):
+     * 1. ถ้าใบปัจจุบันฟอร์มถูกต้อง → บันทึกตามค่าในฟอร์ม (ถ้าเคยบันทึกแล้วนับเป็นซ้ำ)
+     *    ถ้าใบปัจจุบันยอดยังไม่ถูกต้อง → เก็บไว้ในรายการที่ต้องตรวจเอง (ห้ามบันทึก 0 บาท)
+     * 2. นำเข้าใบที่เหลือทั้งหมดในคิวด้วย [SlipImporter.importSlip]
+     * 3. ใบที่อ่านยอดไม่ได้ให้อยู่ในคิวเพื่อให้ผู้ใช้ตรวจเองต่อ; ถ้าไม่มีใบค้างให้จบงานพร้อมสรุปผล
+     */
+    fun onSaveAllRemaining() {
+        val state = _uiState.value
+        if (state.isProcessing || state.isSaving || state.isBatchImporting || !state.hasNext) return
+        val currentUri = state.imageUri ?: return
+        val remainingUris = queue.drop(currentIndex + 1)
+
+        _uiState.update {
+            it.copy(
+                isBatchImporting = true,
+                batchStatusMessage = "กำลังบันทึกสลิป...",
+            )
         }
+
+        viewModelScope.launch {
+            val manualReviewUris = mutableListOf<Uri>()
+
+            // 1. จัดการใบปัจจุบัน
+            val amount = state.amountSatang
+            val dateTime = state.dateTime
+            val slipKey = state.slipKey
+            if (state.alreadySaved != null) {
+                autoSummary = autoSummary.withDuplicate()
+            } else if (state.canSave && amount != null && dateTime != null && slipKey != null) {
+                val entity = TransactionEntity(
+                    slipKey = slipKey,
+                    txnTime = dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                    amountSatang = amount,
+                    category = state.category ?: UNCATEGORIZED,
+                    receiver = state.receiver.trim().ifEmpty { null },
+                    note = state.note.trim().ifEmpty { null },
+                    imageUri = currentUri.toString(),
+                )
+                try {
+                    when (repository.add(entity, sourceImage = currentUri)) {
+                        is TransactionRepository.AddResult.Added -> {
+                            autoSummary = autoSummary.withSaved(amount, entity.category, YearMonth.from(dateTime))
+                        }
+                        TransactionRepository.AddResult.Duplicate -> {
+                            autoSummary = autoSummary.withDuplicate()
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _uiState.update {
+                        it.copy(
+                            isBatchImporting = false,
+                            batchStatusMessage = batchBanner,
+                            readErrors = it.readErrors + "บันทึกไม่สำเร็จ: ${e.message}",
+                        )
+                    }
+                    return@launch
+                }
+            } else {
+                // ฟอร์มยังไม่สมบูรณ์ (เช่น ยังไม่มีจำนวนเงิน): เก็บไว้ให้ผู้ใช้ตรวจเอง
+                manualReviewUris.add(currentUri)
+            }
+
+            // 2. นำเข้าใบที่เหลือด้วย SlipImporter
+            for ((idx, uri) in remainingUris.withIndex()) {
+                val step = idx + 1
+                _uiState.update {
+                    it.copy(batchStatusMessage = "กำลังอ่านและบันทึก $step/${remainingUris.size}…")
+                }
+                val result = slipImporter.importSlip(uri)
+                if (result is SlipImporter.ImportResult.NoAmount) {
+                    manualReviewUris.add(result.uri)
+                } else {
+                    autoSummary = autoSummary.record(result.toDomainOutcome())
+                }
+            }
+
+            usedAutoImport = true
+
+            // 3. ถ้ามีใบอ่านยอดไม่ได้ ให้ค้างไว้ในคิวเพื่อให้ตรวจเองต่อ; ถ้าไม่มี ให้จบงานทันที
+            if (manualReviewUris.isEmpty()) {
+                finishWithSummary()
+            } else {
+                queue = manualReviewUris
+                currentIndex = 0
+                pendingDraft = null
+                batchBanner = buildString {
+                    append("บันทึกแล้ว ${autoSummary.saved} ใบ")
+                    if (autoSummary.uncategorized > 0) append(" · รอเลือกหมวด ${autoSummary.uncategorized} ใบ")
+                    if (autoSummary.duplicates > 0) append(" · ซ้ำ ${autoSummary.duplicates} ใบ")
+                    append(" · เหลือ ${manualReviewUris.size} ใบที่อ่านยอดไม่ได้ให้ตรวจสอบ")
+                }
+                saveProgress()
+                processCurrent()
+            }
+        }
+    }
 
     /** ชื่อ key ใน SavedStateHandle (private const = ค่าคงที่ใช้ได้เฉพาะในคลาสนี้) */
     private companion object {
@@ -446,6 +497,16 @@ class SlipViewModel @Inject constructor(
         const val KEY_SUM_SKIPPED = "sum_skipped"
         const val KEY_SUM_DUPLICATES = "sum_duplicates"
         const val KEY_SUM_MONTHS = "sum_months"
+        const val KEY_USED_AUTO_IMPORT = "used_auto_import"
+        const val KEY_AUTO_SAVED = "auto_saved"
+        const val KEY_AUTO_TOTAL = "auto_total"
+        const val KEY_AUTO_UNCATEGORIZED = "auto_uncategorized"
+        const val KEY_AUTO_DUPLICATES = "auto_duplicates"
+        const val KEY_AUTO_NO_AMOUNT = "auto_no_amount"
+        const val KEY_AUTO_FAILED = "auto_failed"
+        const val KEY_AUTO_SKIPPED = "auto_skipped"
+        const val KEY_AUTO_MONTHS = "auto_months"
+        const val KEY_BATCH_BANNER = "batch_banner"
         const val KEY_DRAFT_INDEX = "draft_index"
         const val KEY_DRAFT_SLIP_KEY = "draft_slip_key"
         const val KEY_DRAFT_AMOUNT = "draft_amount"

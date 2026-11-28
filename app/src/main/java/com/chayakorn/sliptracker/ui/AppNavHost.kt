@@ -28,6 +28,7 @@ object Routes {
     const val ADD_SLIP = "add"
     const val MONTH = "month"
     const val DATA = "data"  // สำรอง / ส่งออก / กู้คืน (C1)
+    const val UNCATEGORIZED = "uncategorized"  // รายการรอเลือกหมวด (E1)
     const val EDIT = "edit/{${EditViewModel.ARG_ID}}"  // {id} = ส่วนที่เปลี่ยนได้ (argument)
 
     fun edit(id: Long) = "edit/$id"
@@ -97,13 +98,21 @@ fun AppNavHost(
             HomeScreen(
                 message = message,
                 onAddSlipClick = { navController.navigate(Routes.ADD_SLIP) },
-                onSlipsFound = { uris ->
+                onReviewNoAmountSlips = { uris ->
                     appViewModel.setPendingSlips(uris)
                     navController.navigate(Routes.ADD_SLIP)
                 },
+                onUncategorizedClick = { navController.navigate(Routes.UNCATEGORIZED) },
                 onMonthClick = { navController.navigate(Routes.MONTH) },
                 onDataClick = { navController.navigate(Routes.DATA) },
                 onTransactionClick = { id -> navController.navigate(Routes.edit(id)) },
+            )
+        }
+
+        composable(Routes.UNCATEGORIZED) {
+            UncategorizedScreen(
+                onBack = { navController.popBackStack() },
+                onEditClick = { id -> navController.navigate(Routes.edit(id)) },
             )
         }
 

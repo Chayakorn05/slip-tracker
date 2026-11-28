@@ -79,6 +79,31 @@ object SlipAlbumMatcher {
         (nowMillis - defaultLookbackDays * DAY_MILLIS).coerceAtLeast(0L)
     }
 
+    /**
+     * คำนวณเวลา [nextScanMillis] ที่จะเก็บไว้สำหรับสแกนรอบถัดไป (E1)
+     *
+     * เมื่อสแกนแบบเรียงเก่าสุดก่อน (DATE_ADDED ASC):
+     * - ถ้าตรวจครบทุกใบโดยไม่ชนเพดาน ([hitCandidateLimit] == false และ [hitMaxNew] == false)
+     *   → ใช้ [scanStartedAtMillis]
+     * - ถ้าชนเพดาน (ยังมีใบใหม่กว่าค้างอยู่)
+     *   → ใช้เวลาของรูปสุดท้ายที่ตรวจจริง ([examinedCount] - 1) เพื่อให้รอบถัดไปเริ่มต่อจากตรงนั้น
+     *   (ยังคงช่วงทับซ้อน 5 นาทีใน [cutoffMillis] และข้ามใบที่บันทึกแล้วด้วย slipKey)
+     */
+    fun nextScanMillis(
+        candidateDateAddedMillis: List<Long>,
+        examinedCount: Int,
+        scanStartedAtMillis: Long,
+        hitCandidateLimit: Boolean,
+        hitMaxNew: Boolean,
+    ): Long {
+        if (!hitCandidateLimit && !hitMaxNew) return scanStartedAtMillis
+        val lastExamined = candidateDateAddedMillis
+            .take(examinedCount.coerceAtLeast(0).coerceAtMost(candidateDateAddedMillis.size))
+            .lastOrNull()
+            ?.takeIf { it > 0L }
+        return lastExamined ?: scanStartedAtMillis
+    }
+
     private fun normalizeFolder(name: String): String =
         name.trim().replace(MULTI_SPACE, " ").lowercase()
 }

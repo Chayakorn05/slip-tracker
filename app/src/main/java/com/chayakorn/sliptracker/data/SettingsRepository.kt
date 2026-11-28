@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.chayakorn.sliptracker.domain.CategorySuggester
 import kotlinx.coroutines.flow.Flow
@@ -103,9 +104,40 @@ class SettingsRepository(context: Context) {
         }
     }
 
+    /**
+     * รายการ Uri ของสลิปที่อ่านยอดไม่ได้หรือนำเข้าไม่สำเร็จ รอผู้ใช้ตรวจเอง (E1)
+     * เก็บใน DataStore เพื่อไม่ให้หายเมื่อปิดแอปหรือล้างข้อความสรุป
+     */
+    val pendingReviewUris: Flow<Set<String>> = dataStore.data
+        .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+        .map { prefs -> prefs[KEY_PENDING_REVIEW_URIS].orEmpty() }
+
+    suspend fun addPendingReviewUris(uris: Collection<String>) {
+        val cleaned = uris.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleaned.isEmpty()) return
+        dataStore.edit { prefs ->
+            prefs[KEY_PENDING_REVIEW_URIS] = prefs[KEY_PENDING_REVIEW_URIS].orEmpty() + cleaned
+        }
+    }
+
+    suspend fun removePendingReviewUris(uris: Collection<String>) {
+        val toRemove = uris.toSet()
+        if (toRemove.isEmpty()) return
+        dataStore.edit { prefs ->
+            val updated = prefs[KEY_PENDING_REVIEW_URIS].orEmpty() - toRemove
+            if (updated.isEmpty()) prefs.remove(KEY_PENDING_REVIEW_URIS)
+            else prefs[KEY_PENDING_REVIEW_URIS] = updated
+        }
+    }
+
+    suspend fun clearPendingReviewUris() {
+        dataStore.edit { prefs -> prefs.remove(KEY_PENDING_REVIEW_URIS) }
+    }
+
     private companion object {
         val KEY_MONTHLY_BUDGET = longPreferencesKey("monthly_budget_satang")
         val KEY_OWN_ACCOUNT_NAMES = stringPreferencesKey("own_account_names")
         val KEY_LAST_ALBUM_SCAN = longPreferencesKey("last_album_scan_millis")
+        val KEY_PENDING_REVIEW_URIS = stringSetPreferencesKey("pending_review_uris")
     }
 }

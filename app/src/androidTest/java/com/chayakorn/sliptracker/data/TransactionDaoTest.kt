@@ -206,4 +206,22 @@ class TransactionDaoTest {
             repository.receiverCategoryHistory(),
         )
     }
+
+    /** รายการรอเลือกหมวด (E1): นับเฉพาะ "ไม่ระบุ" และเรียงจากใหม่สุดไปเก่าสุด */
+    @Test
+    fun uncategorizedCountAndList_observeNewestFirstAndUpdateOnCategorize() = runBlocking<Unit> {
+        val idOld = dao.insert(tx("qr:u1", 4500L, 1_000).copy(category = UNCATEGORIZED))
+        val idNew = dao.insert(tx("qr:u2", 6000L, 3_000).copy(category = UNCATEGORIZED))
+        dao.insert(tx("qr:cat", 8000L, 4_000).copy(category = "อาหาร"))
+
+        assertEquals(2, repository.observeUncategorizedCount().first())
+        assertEquals(listOf("qr:u2", "qr:u1"), repository.observeUncategorized().first().map { it.slipKey })
+
+        // เลือกหมวดให้รายการแรก → จำนวนลดลงและหายจากรายการรอเลือกหมวดทันที
+        val target = dao.findById(idNew)!!
+        assertTrue(repository.update(target.copy(category = "เดินทาง")))
+
+        assertEquals(1, repository.observeUncategorizedCount().first())
+        assertEquals(listOf(idOld), repository.observeUncategorized().first().map { it.id })
+    }
 }

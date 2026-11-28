@@ -128,6 +128,7 @@ fun AddSlipScreen(
         onNoteChange = viewModel::onNoteChange,
         onSave = viewModel::onSave,
         onSkip = viewModel::onSkip,
+        onSaveAllRemaining = viewModel::onSaveAllRemaining,
         modifier = modifier,
     )
 }
@@ -146,6 +147,7 @@ fun SlipContent(
     onSave: () -> Unit,
     onSkip: () -> Unit,
     modifier: Modifier = Modifier,
+    onSaveAllRemaining: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -166,6 +168,15 @@ fun SlipContent(
             )
         }
 
+        if (state.batchStatusMessage != null && !state.isBatchImporting) {
+            Text(
+                text = state.batchStatusMessage,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
         if (state.imageUri == null) {
             // ระหว่างรอผู้ใช้เลือกรูปใน Photo Picker (หรือถ้ากลับมาจาก Picker โดยยังไม่ได้เลือก)
             Text("กรุณาเลือกรูปสลิป", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -180,14 +191,19 @@ fun SlipContent(
                     .height(240.dp),
             )
 
-            if (state.isProcessing) {
+            if (state.isBatchImporting) {
+                CircularProgressIndicator()
+                Text(state.batchStatusMessage ?: "กำลังอ่านและบันทึกสลิป...")
+            } else if (state.isProcessing) {
                 CircularProgressIndicator()
                 Text("กำลังอ่านสลิป...")
             } else if (state.alreadySaved != null) {
                 AlreadySavedSection(
                     existing = state.alreadySaved,
                     buttonLabel = if (state.hasNext) "ใบถัดไป" else "เสร็จ",
+                    showSaveAllRemaining = state.hasNext,
                     onNext = onSkip,
+                    onSaveAllRemaining = onSaveAllRemaining,
                 )
             } else {
                 ConfirmForm(
@@ -200,6 +216,7 @@ fun SlipContent(
                     onNoteChange = onNoteChange,
                     onSave = onSave,
                     onSkip = onSkip,
+                    onSaveAllRemaining = onSaveAllRemaining,
                 )
             }
         }
@@ -208,7 +225,13 @@ fun SlipContent(
 
 /** สลิปนี้เคยบันทึกแล้ว: แสดงรายการเดิม และให้ไปต่อได้อย่างเดียว */
 @Composable
-private fun AlreadySavedSection(existing: TransactionEntity, buttonLabel: String, onNext: () -> Unit) {
+private fun AlreadySavedSection(
+    existing: TransactionEntity,
+    buttonLabel: String,
+    showSaveAllRemaining: Boolean,
+    onNext: () -> Unit,
+    onSaveAllRemaining: () -> Unit,
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
@@ -225,6 +248,11 @@ private fun AlreadySavedSection(existing: TransactionEntity, buttonLabel: String
         }
     }
     Button(onClick = onNext, modifier = Modifier.fillMaxWidth()) { Text(buttonLabel) }
+    if (showSaveAllRemaining) {
+        OutlinedButton(onClick = onSaveAllRemaining, modifier = Modifier.fillMaxWidth()) {
+            Text("บันทึกที่เหลือทั้งหมด")
+        }
+    }
 }
 
 /**
@@ -241,6 +269,7 @@ private fun ConfirmForm(
     onNoteChange: (String) -> Unit,
     onSave: () -> Unit,
     onSkip: () -> Unit,
+    onSaveAllRemaining: () -> Unit,
 ) {
     var showDetails by rememberSaveable { mutableStateOf(false) }
 
@@ -283,6 +312,16 @@ private fun ConfirmForm(
                         else -> "บันทึก"
                     },
                 )
+            }
+        }
+
+        if (state.hasNext) {
+            OutlinedButton(
+                onClick = onSaveAllRemaining,
+                enabled = !state.isProcessing && !state.isSaving && !state.isBatchImporting,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("บันทึกที่เหลือทั้งหมด")
             }
         }
 
