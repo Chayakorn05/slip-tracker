@@ -16,11 +16,14 @@ object ThaiSlipParser {
      * - รวม "ํา" (นิคหิต + สระอา) เป็น "ำ"
      * - ลบอักขระความกว้างศูนย์ และยุบช่องว่างซ้ำ
      */
-    fun normalize(text: String): String = text
+    fun normalize(text: String): String = normalizePreservingSpaces(text)
+        .replace(MULTI_SPACE_REGEX, " ")
+        .trim()
+
+    private fun normalizePreservingSpaces(text: String): String = text
         .replace("\u0E4D\u0E32", "\u0E33")
         .replace("\u0E32\u0E4D", "\u0E33")
         .replace(ZERO_WIDTH_REGEX, "")
-        .replace(MULTI_SPACE_REGEX, " ")
         .trim()
 
     /** แปลงเลขไทย (๐-๙) เป็นเลขอารบิก (0-9) เฉพาะตอนแยกวันที่ภาษาไทย */
@@ -159,6 +162,12 @@ object ThaiSlipParser {
         val indexed = toIndexedLines(lines)
         if (indexed.isEmpty()) return null
 
+        // เส้นลูกศร (เช่น <<<) พบเฉพาะบนสลิป TrueMoney: ข้อมูลผู้โอนอยู่ด้านบนทั้งหมดจึงต้องค้นต่อจากบรรทัดนี้เท่านั้น
+        val arrowPos = findArrowLinePos(indexed)
+        if (arrowPos != -1) {
+            return findAfterArrowLine(lines, indexed, arrowPos)
+        }
+
         findAfterReceiverLabelMatch(indexed)?.let { return it.receiverIndex }
         findAfterSenderAccount(indexed)?.let { return it }
         findAfterSenderBank(indexed)?.let { return it }
@@ -182,13 +191,57 @@ object ThaiSlipParser {
      */
     fun parseReceiver(lines: List<String>): String? {
         val idx = findReceiverLineIndex(lines) ?: return null
-        val line = normalize(lines[idx])
+        val rawLine = lines[idx]
+        if (lines.any { ARROW_LINE_REGEX.matches(it) }) {
+            return cleanTrueMoneyReceiverCandidate(rawLine)
+        }
+        val line = normalize(rawLine)
         val parsedLabel = matchReceiverLabel(line)
         if (parsedLabel != null && !isPlausibleNameBeforeLabel(parsedLabel.first)) {
             cleanReceiverCandidate(parsedLabel.second)?.let { return it }
         }
         return cleanReceiverCandidate(line)
     }
+
+    private fun findArrowLinePos(lines: List<IndexedLine>): Int =
+        lines.indexOfFirst { ARROW_LINE_REGEX.matches(it.text) }
+
+    private fun findAfterArrowLine(
+        rawLines: List<String>,
+        indexed: List<IndexedLine>,
+        arrowPos: Int,
+    ): Int? {
+        for (j in (arrowPos + 1)..indexed.lastIndex) {
+            val line = indexed[j]
+            if (isStopSection(line.text)) break
+            if (cleanTrueMoneyReceiverCandidate(rawLines[line.originalIndex]) != null) {
+                return line.originalIndex
+            }
+        }
+        return null
+    }
+
+    /**
+     * ทำความสะอาดบรรทัดผู้รับของ TrueMoney:
+     * ต้องตัดคำนำหน้าที่ตามด้วยช่องว่าง >= 2 ตัว หรืออัญประกาศ (” " “) ก่อนเรียก [normalize]
+     * เพราะ [normalize] จะยุบช่องว่างซ้ำเหลือช่องเดียวทำให้แยกคำนำหน้ากับชื่อไม่ออก
+     */
+    private fun cleanTrueMoneyReceiverCandidate(raw: String): String? {
+        val preserved = normalizePreservingSpaces(raw)
+            .trimStart(':', '-', '•', '>', '<', '·', '|', ' ')
+        if (preserved.isEmpty() || isTrueMoneyAccountLine(preserved)) return null
+
+        val withoutLabel = TRUE_MONEY_LEADING_LABEL_REGEX.replaceFirst(preserved, "")
+        val withoutQuotes = withoutLabel.replace(TRUE_MONEY_QUOTE_REGEX, "")
+        val normalized = normalize(withoutQuotes)
+        if (isTrueMoneyAccountLine(normalized)) return null
+        return cleanReceiverCandidate(normalized)
+    }
+
+    private fun isTrueMoneyAccountLine(line: String): Boolean =
+        isMaskedAccountLine(line) ||
+            isBankOrChannelLine(line) ||
+            ACCOUNT_LABEL_LINE_REGEX.containsMatchIn(line)
 
     private fun findAfterReceiverLabelMatch(lines: List<IndexedLine>): LabelMatch? {
         for (i in lines.indices) {
@@ -409,6 +462,10 @@ object ThaiSlipParser {
     private val BUSINESS_PREFIXES = listOf("ร้าน", "บจก", "หจก", "บริษัท")
     private val TRAILING_SPACED_OR_QUOTED_STARS_REGEX = Regex("""(?:\s+|(?<=["'“”‘’]))\*+$""")
     private val BANK_PREFIX_DOT_REGEX = Regex("""^[^\s.]{1,4}\.\s*(.+)$""")
+    private val ARROW_LINE_REGEX = Regex("""^\s*[<>«»]{2,}\s*$""")
+    private val TRUE_MONEY_LEADING_LABEL_REGEX = Regex("""^[^\s"“”]+(?:\s{2,}|\s*["“”]+)\s*""")
+    private val TRUE_MONEY_QUOTE_REGEX = Regex("""["“”]""")
+    private val ACCOUNT_LABEL_LINE_REGEX = Regex("""^บัญชี\S*\s+[0-9๐-๙*#%xX-]""")
 
     // เลขบัญชีหรือพร้อมเพย์ที่ถูกบัง เช่น XXX-X-XX123-4, xxx-x-x1234-x, ***-*-1234-*
     // รวมถึง "%%%-%-%%123-4", "%#%#-%-%%99-9", "%*%-%-%%99-9" เพราะโมเดล tha.traineddata มักอ่านตัว X เป็น %/#/*
@@ -471,6 +528,11 @@ object ThaiSlipParser {
         "ธนาคารทิสโก้",
         "แลนด์แอนด์เฮ้าส์",
         "ทรูมันนี่",
+        "ทรูมันนี่วอลเล็ท",
+        "ทรูมันนี่วอลเล็ต",
+        "วอลเล็ท",
+        "วอลเล็ต",
+        "บัญชีทรูมันนี่",
         "TrueMoney",
         "เป๋าตัง",
         "PaoTang",

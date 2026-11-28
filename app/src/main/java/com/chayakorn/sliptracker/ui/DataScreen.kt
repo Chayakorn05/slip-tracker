@@ -77,6 +77,25 @@ fun DataScreen(
                 enabled = !state.isWorking,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("บันทึกชื่อบัญชี") }
+            Text(
+                text = "ข้อมูลนี้เก็บไว้ในเครื่องเท่านั้น ใช้ตรวจจับสลิปที่โอนเข้าบัญชีตัวเองจากเลขบัญชีที่ถูกบังบนสลิป (กรณี OCR อ่านชื่อไม่ตรง)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = state.ownAccountNumbersText,
+                onValueChange = viewModel::onOwnAccountNumbersChange,
+                label = { Text("เลขบัญชี / เบอร์พร้อมเพย์ของตัวเอง (10 หลัก บรรทัดละ 1 เลข)") },
+                placeholder = { Text("เช่น 0812345678") },
+                minLines = 1,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedButton(
+                onClick = viewModel::saveOwnAccountNumbers,
+                enabled = !state.isWorking,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("บันทึกเลขบัญชี") }
         }
 
         Section(

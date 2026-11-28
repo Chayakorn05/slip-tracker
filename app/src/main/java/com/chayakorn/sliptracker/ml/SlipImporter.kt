@@ -7,11 +7,14 @@ import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.AutoImportOutcome
 import com.chayakorn.sliptracker.domain.BudgetAlertFormatter
+import com.chayakorn.sliptracker.domain.CategorySource
 import com.chayakorn.sliptracker.domain.CategorySuggester
 import com.chayakorn.sliptracker.domain.CategorySuggestion
 import com.chayakorn.sliptracker.domain.ImageTime
+import com.chayakorn.sliptracker.domain.OWN_TRANSFER
 import com.chayakorn.sliptracker.domain.OcrBlock
 import com.chayakorn.sliptracker.domain.OcrLine
+import com.chayakorn.sliptracker.domain.OwnAccountMatcher
 import com.chayakorn.sliptracker.domain.ReceiverResolver
 import com.chayakorn.sliptracker.domain.ResolvedTime
 import com.chayakorn.sliptracker.domain.SlipKey
@@ -132,7 +135,7 @@ class SlipImporter @Inject constructor(
                 thaiLines = thaiLines,
             )
             val receiver = ReceiverResolver.resolve(thaiOcrLines, lines)?.text
-            val suggestion = suggestCategory(receiver)
+            val suggestion = suggestCategory(receiver, lines)
             val category = suggestion?.category ?: UNCATEGORIZED
 
             val entity = TransactionEntity(
@@ -198,7 +201,7 @@ class SlipImporter @Inject constructor(
         val amount = SlipParser.parseAmount(lines)
         val resolvedTime = TxnTimeResolver.resolve(lines, imageTime.getOrNull(), LocalDateTime.now(), thaiLines)
         val receiver = ReceiverResolver.resolve(thaiOcrLines, lines)?.text
-        val suggestion = if (suggestCategory) suggestCategory(receiver) else null
+        val suggestion = if (suggestCategory) suggestCategory(receiver, lines) else null
 
         val errors = listOfNotNull(
             qr.exceptionOrNull()?.let { "อ่าน QR ไม่สำเร็จ: ${it.message}" },
@@ -286,7 +289,15 @@ class SlipImporter @Inject constructor(
         return SlipKey.of(emptyList(), hash)
     }
 
-    private suspend fun suggestCategory(receiver: String?): CategorySuggestion? {
+    private suspend fun suggestCategory(
+        receiver: String?,
+        mlkitLines: List<OcrLine>,
+    ): CategorySuggestion? {
+        // ตรวจเลขบัญชีตัวเองจาก ML Kit ก่อนชื่อผู้รับ เพราะ OCR มักอ่านชื่อภาษาไทยเพี้ยน
+        val ownNumbers = attempt { settings.getOwnAccountNumbers() }.getOrDefault(emptyList())
+        if (OwnAccountMatcher.isOwnAccountTransfer(mlkitLines, ownNumbers)) {
+            return CategorySuggestion(OWN_TRANSFER, CategorySource.OWN_ACCOUNT_NUMBER)
+        }
         if (receiver.isNullOrBlank()) return null
         val ownNames = attempt { settings.getOwnAccountNames() }.getOrDefault(emptyList())
         val history = attempt { repository.receiverCategoryHistory() }.getOrDefault(emptyList())

@@ -68,7 +68,16 @@ object ReceiverResolver {
         "government",
         "lottery",
         "office",
+        // ที่อยู่ (เช่น TrueMoney พิมพ์ "Chang Wat Phayao," ไว้ท้ายสลิป) ไม่ใช่ชื่อผู้รับ
+        "chang wat",
+        "amphoe",
+        "tambon",
+        "district",
+        "province",
     )
+
+    // บรรทัดลูกศรล้วน ("<<<") มีเฉพาะสลิป TrueMoney ซึ่ง ThaiSlipParser ใช้หาผู้รับได้แน่นอนแล้ว
+    private val ARROW_LINE = Regex("""^\s*[<>«»]{2,}\s*$""")
 
     private data class AlignedRow(
         val text: String,
@@ -83,6 +92,9 @@ object ReceiverResolver {
     fun resolveWithDebug(thaiLines: List<OcrLine>, mlkitLines: List<OcrLine>): ReceiverDebug {
         val primary = resolvePrimary(thaiLines, mlkitLines)
         if (primary.choice != null && primary.choice.source == Source.ENGLISH) return primary
+        // สลิปที่มีบรรทัดลูกศร (TrueMoney) หาตำแหน่งผู้รับจากโครงสร้างได้แล้ว ไม่ต้องเดาจากบรรทัดอังกฤษทั้งสลิป
+        // (สลิปจริงเคยได้ที่อยู่ "Chang Wat Phayao," มาแทนชื่อไทยที่ถูกอยู่แล้ว)
+        if (primary.choice != null && thaiLines.any { ARROW_LINE.matches(it.text) }) return primary
 
         // Fallback ระดับทั้งสลิป: เมื่อ Tesseract หาคำว่า "ไปยัง" ไม่เจอหรือได้ผลไทย/null
         // ให้รับบรรทัดอังกฤษเมื่อมีผู้สมัครที่ผ่านเกณฑ์ความมั่นใจ >= 0.75 เพียงบรรทัดเดียวเท่านั้น
