@@ -3,7 +3,7 @@ package com.chayakorn.sliptracker.domain
 /** แหล่งที่มาของหมวดที่แอปเลือกไว้ให้ล่วงหน้าในหน้ายืนยัน (C4) */
 enum class CategorySource(val label: String) {
     OWN_ACCOUNT("ตรงกับชื่อบัญชีตัวเอง"),
-    OWN_ACCOUNT_NUMBER("ตรงกับเลขบัญชีตัวเอง"),
+    LEARNED_OWNER("ชื่อผู้รับตรงกับชื่อคุณ (แอปเรียนรู้จากสลิป)"),
     PREVIOUS_SLIP("เลือกให้จากครั้งก่อน"),
 }
 
@@ -61,22 +61,29 @@ object CategorySuggester {
      * @param receiver ชื่อผู้รับที่ OCR อ่านได้
      * @param ownAccountNames รายชื่อบัญชีของตัวเองที่ผู้ใช้ตั้งไว้
      * @param history ประวัติ (ผู้รับ → หมวด) เรียงจากล่าสุดไปเก่าสุด
+     * @param learnedOwnerKeys ชุดชื่อเจ้าของบัญชีที่แอปเรียนรู้จากผู้โอนบนสลิป
      */
     fun suggest(
         receiver: String?,
         ownAccountNames: List<String>,
         history: List<ReceiverCategory>,
+        learnedOwnerKeys: Set<String> = emptySet(),
     ): CategorySuggestion? {
         if (receiver.isNullOrBlank()) return null
         val receiverKey = normalizeKey(receiver)
         if (receiverKey.length < MIN_KEY_LENGTH) return null
 
-        // 1. ตรวจชื่อบัญชีตัวเองก่อนเสมอ (แม้เคยเผลอบันทึกเป็นหมวดอื่นมาก่อน)
+        // 1. ตรวจชื่อบัญชีตัวเองที่ผู้ใช้ตั้งไว้ก่อน (แม้เคยเผลอบันทึกเป็นหมวดอื่นมาก่อน)
         if (ownAccountNames.any { matchesOwnAccount(receiver, receiverKey, it) }) {
             return CategorySuggestion(OWN_TRANSFER, CategorySource.OWN_ACCOUNT)
         }
 
-        // 2. หาจากประวัติรายการล่าสุดของผู้รับคนเดียวกัน (ข้ามรายการที่ "ไม่ระบุ")
+        // 2. ตรวจชื่อเจ้าของบัญชีที่แอปเรียนรู้จากผู้โอนบนสลิป (ก่อนประวัติผู้รับ)
+        if (OwnerNameLearner.isOwner(receiver, learnedOwnerKeys)) {
+            return CategorySuggestion(OWN_TRANSFER, CategorySource.LEARNED_OWNER)
+        }
+
+        // 3. หาจากประวัติรายการล่าสุดของผู้รับคนเดียวกัน (ข้ามรายการที่ "ไม่ระบุ")
         val matched = history.firstOrNull { entry ->
             entry.category != UNCATEGORIZED && normalizeKey(entry.receiver) == receiverKey
         }

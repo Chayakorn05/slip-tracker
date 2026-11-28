@@ -7,7 +7,7 @@ import com.chayakorn.sliptracker.data.BackupManager
 import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.CategorySuggester
-import com.chayakorn.sliptracker.domain.OwnAccountMatcher
+import com.chayakorn.sliptracker.domain.OwnerNameLearner
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,8 +24,7 @@ data class DataUiState(
     val isError: Boolean = false,
     val ownAccountNamesText: String = "",
     val ownAccountSaved: Boolean = false,
-    val ownAccountNumbersText: String = "",
-    val ownAccountNumbersSaved: Boolean = false,
+    val learnedOwnerName: String? = null,
 )
 
 /** ViewModel ของหน้า "ข้อมูล": ส่งออก CSV, สำรอง, กู้คืน (C1) และตั้งชื่อบัญชีตัวเอง (C4) */
@@ -41,12 +40,15 @@ class DataViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             val savedNames = settings.getOwnAccountNames()
-            val savedNumbers = settings.getOwnAccountNumbers()
             _uiState.update {
-                it.copy(
-                    ownAccountNamesText = savedNames.joinToString("\n"),
-                    ownAccountNumbersText = savedNumbers.joinToString("\n"),
-                )
+                it.copy(ownAccountNamesText = savedNames.joinToString("\n"))
+            }
+        }
+        viewModelScope.launch {
+            settings.senderCounts.collect { counts ->
+                _uiState.update {
+                    it.copy(learnedOwnerName = OwnerNameLearner.primaryOwnerName(counts))
+                }
             }
         }
     }
@@ -70,19 +72,13 @@ class DataViewModel @Inject constructor(
         }
     }
 
-    fun onOwnAccountNumbersChange(text: String) {
-        _uiState.update { it.copy(ownAccountNumbersText = text, ownAccountNumbersSaved = false) }
-    }
-
-    fun saveOwnAccountNumbers() {
-        val numbers = OwnAccountMatcher.parseOwnAccountNumbers(_uiState.value.ownAccountNumbersText)
+    fun clearLearnedOwner() {
         viewModelScope.launch {
-            settings.setOwnAccountNumbers(numbers)
+            settings.clearSenderCounts()
             _uiState.update {
                 it.copy(
-                    ownAccountNumbersText = numbers.joinToString("\n"),
-                    ownAccountNumbersSaved = true,
-                    message = if (numbers.isEmpty()) "ล้างเลขบัญชีของตัวเองแล้ว" else "บันทึกเลขบัญชีของตัวเอง ${numbers.size} เลขแล้ว",
+                    learnedOwnerName = null,
+                    message = "ล้างชื่อที่แอปเรียนรู้แล้ว",
                     isError = false,
                 )
             }

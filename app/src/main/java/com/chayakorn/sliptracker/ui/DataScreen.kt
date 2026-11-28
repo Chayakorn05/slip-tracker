@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,8 +17,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -77,25 +80,25 @@ fun DataScreen(
                 enabled = !state.isWorking,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("บันทึกชื่อบัญชี") }
-            Text(
-                text = "ข้อมูลนี้เก็บไว้ในเครื่องเท่านั้น ใช้ตรวจจับสลิปที่โอนเข้าบัญชีตัวเองจากเลขบัญชีที่ถูกบังบนสลิป (กรณี OCR อ่านชื่อไม่ตรง)",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            OutlinedTextField(
-                value = state.ownAccountNumbersText,
-                onValueChange = viewModel::onOwnAccountNumbersChange,
-                label = { Text("เลขบัญชี / เบอร์พร้อมเพย์ของตัวเอง (10 หลัก บรรทัดละ 1 เลข)") },
-                placeholder = { Text("เช่น 0812345678") },
-                minLines = 1,
-                maxLines = 4,
+            val learnedText = state.learnedOwnerName?.let {
+                "ชื่อของคุณที่แอปเรียนรู้จากสลิป: $it"
+            } ?: "ยังเรียนรู้ไม่ได้ (ต้องมีสลิปอย่างน้อย 3 ใบ)"
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedButton(
-                onClick = viewModel::saveOwnAccountNumbers,
-                enabled = !state.isWorking,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("บันทึกเลขบัญชี") }
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = learnedText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = viewModel::clearLearnedOwner,
+                    enabled = !state.isWorking,
+                ) { Text("ล้างที่เรียนรู้") }
+            }
         }
 
         Section(

@@ -1,6 +1,7 @@
 package com.chayakorn.sliptracker.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -408,7 +409,111 @@ class ThaiSlipParserTest {
             "บัญชีทรูมันนี่ 99*-***-99",
             "วันที่ทำรายการ  20 พ.ย. 69 19:43:00",
         )
+        assertEquals(2, ThaiSlipParser.findSenderLineIndex(trueMoneyMissingReceiver))
+        assertEquals("สมนึก ใจร้าย+***", ThaiSlipParser.parseSender(trueMoneyMissingReceiver))
         assertNull(ThaiSlipParser.findReceiverLineIndex(trueMoneyMissingReceiver))
         assertNull(ThaiSlipParser.parseReceiver(trueMoneyMissingReceiver))
+    }
+
+    @Test
+    fun `Krungthai bill payment with only sender name never returns sender as receiver`() {
+        val krungthaiBillOnlySender = listOf(
+            "โอนเงินสำเร็จ",
+            "รหัสอ้างอิง 99กข9",
+            "ภข  จาก",
+            "นาย สมชาย ใจดี\"* *",
+            "กรุงไทย",
+            "%%%-%-%%99-9",
+            "ภข'  ไปยัง",
+            "50.00 บาท",
+        )
+        val senderIdx = ThaiSlipParser.findSenderLineIndex(krungthaiBillOnlySender)
+        val receiverIdx = ThaiSlipParser.findReceiverLineIndex(krungthaiBillOnlySender)
+        assertEquals(3, senderIdx)
+        assertEquals("นาย สมชาย ใจดี", ThaiSlipParser.parseSender(krungthaiBillOnlySender))
+        assertNotEquals(senderIdx, receiverIdx)
+        assertNull(receiverIdx)
+        assertNull(ThaiSlipParser.parseReceiver(krungthaiBillOnlySender))
+
+        // กรณีไม่มีคำว่า "ไปยัง" และบรรทัดยอดเงินอยู่ถัดจากชื่อธนาคาร: ต้องไม่คืนบรรทัดผู้โอนเช่นกัน
+        val krungthaiBillNoToLabel = listOf(
+            "โอนเงินสำเร็จ",
+            "ภข  จาก",
+            "นาย สมชาย ใจดี",
+            "กรุงไทย",
+            "50.00 บาท",
+        )
+        assertEquals(2, ThaiSlipParser.findSenderLineIndex(krungthaiBillNoToLabel))
+        assertNull(ThaiSlipParser.findReceiverLineIndex(krungthaiBillNoToLabel))
+    }
+
+    @Test
+    fun `Krungthai normal transfer extracts both sender and receiver`() {
+        val krungthaiTransfer = listOf(
+            "รหัสอ้างอิง 99กข9",
+            "ภข  จาก",
+            "นาย สมชาย ใจดี\"* *",
+            "กรุงไทย",
+            "%%%-%-%%99-9",
+            "ภข'  ไปยัง",
+            "น.ส. สุดา มีสุข",
+            "กสิกรไทย",
+            "%%%-%-%%88-8",
+            "จำนวนเงิน 120.00 บาท",
+        )
+        assertEquals(2, ThaiSlipParser.findSenderLineIndex(krungthaiTransfer))
+        assertEquals("นาย สมชาย ใจดี", ThaiSlipParser.parseSender(krungthaiTransfer))
+        assertEquals(6, ThaiSlipParser.findReceiverLineIndex(krungthaiTransfer))
+        assertEquals("น.ส. สุดา มีสุข", ThaiSlipParser.parseReceiver(krungthaiTransfer))
+    }
+
+    @Test
+    fun `K PLUS extracts first honorific line as sender`() {
+        val kplus = listOf(
+            "โอนเงินสำเร็จ",
+            "9 พ.ย. 69 19:43 น.",
+            "นางสาว สมหญิง รักดี",
+            "ธ.กสิกรไทย",
+            "%%%-%-%99-%",
+            "นาย สมศักดิ์ มีสุข",
+            "ธ.กรุงไทย",
+            "%%%-%-%88-%",
+            "50.00 บาท",
+        )
+        assertEquals(2, ThaiSlipParser.findSenderLineIndex(kplus))
+        assertEquals("นางสาว สมหญิง รักดี", ThaiSlipParser.parseSender(kplus))
+        assertEquals(5, ThaiSlipParser.findReceiverLineIndex(kplus))
+        assertEquals("นาย สมศักดิ์ มีสุข", ThaiSlipParser.parseReceiver(kplus))
+    }
+
+    @Test
+    fun `own transfer with same name on sender and receiver lines still returns receiver`() {
+        val krungthaiOwnTransfer = listOf(
+            "ภข  จาก",
+            "นาย สมชาย ใจดี",
+            "กรุงไทย",
+            "%%%-%-%%11-1",
+            "ภข'  ไปยัง",
+            "นาย สมชาย ใจดี",
+            "กสิกรไทย",
+            "%%%-%-%%22-2",
+        )
+        assertEquals(1, ThaiSlipParser.findSenderLineIndex(krungthaiOwnTransfer))
+        assertEquals(5, ThaiSlipParser.findReceiverLineIndex(krungthaiOwnTransfer))
+        assertEquals("นาย สมชาย ใจดี", ThaiSlipParser.parseSender(krungthaiOwnTransfer))
+        assertEquals("นาย สมชาย ใจดี", ThaiSlipParser.parseReceiver(krungthaiOwnTransfer))
+
+        val kplusOwnTransfer = listOf(
+            "โอนเงินสำเร็จ",
+            "นาย สมชาย ใจดี",
+            "ธ.กสิกรไทย",
+            "XXX-X-x1111-x",
+            "นาย สมชาย ใจดี",
+            "ธ.กรุงไทย",
+            "XXX-X-x2222-x",
+        )
+        assertEquals(1, ThaiSlipParser.findSenderLineIndex(kplusOwnTransfer))
+        assertEquals(4, ThaiSlipParser.findReceiverLineIndex(kplusOwnTransfer))
+        assertEquals("นาย สมชาย ใจดี", ThaiSlipParser.parseReceiver(kplusOwnTransfer))
     }
 }

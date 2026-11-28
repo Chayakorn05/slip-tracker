@@ -93,4 +93,31 @@ class CategorySuggesterTest {
         val names = CategorySuggester.parseOwnAccountNames("ชยากร ตัวอย่าง,\n Chayakorn Example \n , ชยากร ตัวอย่าง ")
         assertEquals(listOf("ชยากร ตัวอย่าง", "Chayakorn Example"), names)
     }
+
+    @Test
+    fun `suggests learned owner transfer before receiver history and keeps typed names working`() {
+        val history = listOf(ReceiverCategory("นาย สมชาย ใจดี", "อาหาร"))
+
+        // เรียนรู้จากผู้โอน: ต้องชนะประวัติผู้รับเดิมและแสดงที่มา LEARNED_OWNER
+        assertEquals(
+            CategorySuggestion(OWN_TRANSFER, CategorySource.LEARNED_OWNER),
+            CategorySuggester.suggest(
+                receiver = "นาย สมชาย ใ***",
+                ownAccountNames = emptyList(),
+                history = history,
+                learnedOwnerKeys = setOf("สมชาย"),
+            ),
+        )
+
+        // รายชื่อที่ผู้ใช้พิมพ์เองยังคงทำงานตามเดิม
+        assertEquals(
+            CategorySuggestion(OWN_TRANSFER, CategorySource.OWN_ACCOUNT),
+            CategorySuggester.suggest(
+                receiver = "นาย สมชาย ใจดี",
+                ownAccountNames = listOf("สมชาย ใจดี"),
+                history = history,
+                learnedOwnerKeys = emptySet(),
+            ),
+        )
+    }
 }

@@ -284,7 +284,7 @@ class ReceiverResolverTest {
     fun `global fallback - Krungthai slip without label picks single English candidate`() {
         val thaiWithoutLabel = listOf(
             line("โอนเงินสำเร็จ", top = 120, confidence = 0.90f),
-            line("นาย สมชาย ผู้โอน", top = 240, confidence = 0.90f),
+            line("นาย สมชาย ทดสอบ", top = 240, confidence = 0.90f),
             line("กรุงไทย", top = 300, confidence = 0.92f),
             line("จำนวนเงิน 50.00 บาท", top = 620, confidence = 0.95f),
         )
@@ -324,7 +324,7 @@ class ReceiverResolverTest {
     fun `global fallback - keeps Thai when two valid English lines or low conf 0_70`() {
         val thaiWithReceiver = listOf(
             line("โอนเงินสำเร็จ", top = 120, confidence = 0.90f),
-            line("นาย สมชาย ผู้โอน", top = 240, confidence = 0.90f),
+            line("นาย สมชาย ทดสอบ", top = 240, confidence = 0.90f),
             line("XXX-X-XX123-4", top = 300, confidence = 0.90f),
             line("นาย สมศักดิ์ ใจดี", top = 380, confidence = 0.92f),
         )

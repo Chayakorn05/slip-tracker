@@ -63,6 +63,7 @@ data class SlipUiState(
     val qrTexts: List<String> = emptyList(),
     val ocrBlocks: List<OcrBlock> = emptyList(),
     val thaiOcrLines: List<String> = emptyList(),
+    val parsedSender: String? = null,
     val readErrors: List<String> = emptyList(),
 
     // จบงานแล้ว (บันทึก/ข้าม/กลับ) → หน้าจอนี้ควรปิด และส่ง message กลับไปให้หน้าแรกแสดง
@@ -87,6 +88,7 @@ private data class SlipDraft(
     val dateTime: LocalDateTime?,
     val timeSource: TimeSource?,
     val receiver: String,
+    val parsedSender: String?,
     val category: String?,
     val categorySource: CategorySource?,
     val note: String,
@@ -205,6 +207,7 @@ class SlipViewModel @Inject constructor(
         savedState[KEY_DRAFT_DATE_TIME] = state.dateTime?.toString()  // ISO เช่น "2026-11-20T19:43"
         savedState[KEY_DRAFT_TIME_SOURCE] = state.timeSource?.name
         savedState[KEY_DRAFT_RECEIVER] = state.receiver
+        savedState[KEY_DRAFT_SENDER] = state.parsedSender
         savedState[KEY_DRAFT_CATEGORY] = state.category
         savedState[KEY_DRAFT_CATEGORY_SOURCE] = state.categorySource?.name
         savedState[KEY_DRAFT_NOTE] = state.note
@@ -246,6 +249,7 @@ class SlipViewModel @Inject constructor(
                 dateTime = savedState.get<String>(KEY_DRAFT_DATE_TIME)?.let(LocalDateTime::parse),
                 timeSource = savedState.get<String>(KEY_DRAFT_TIME_SOURCE)?.let(TimeSource::valueOf),
                 receiver = savedState[KEY_DRAFT_RECEIVER] ?: "",
+                parsedSender = savedState[KEY_DRAFT_SENDER],
                 category = savedState[KEY_DRAFT_CATEGORY],
                 categorySource = savedState.get<String>(KEY_DRAFT_CATEGORY_SOURCE)?.let(CategorySource::valueOf),
                 note = savedState[KEY_DRAFT_NOTE] ?: "",
@@ -292,6 +296,7 @@ class SlipViewModel @Inject constructor(
                     dateTime = draft?.dateTime ?: read.resolvedTime.dateTime,
                     timeSource = draft?.timeSource ?: read.resolvedTime.source,
                     receiver = draft?.receiver ?: read.receiver.orEmpty(),
+                    parsedSender = if (draft != null) draft.parsedSender else read.sender,
                     category = if (draft != null) draft.category else read.categorySuggestion?.category,
                     categorySource = if (draft != null) draft.categorySource else read.categorySuggestion?.source,
                     note = draft?.note.orEmpty(),
@@ -367,6 +372,7 @@ class SlipViewModel @Inject constructor(
             try {
                 when (repository.add(entity, sourceImage = state.imageUri)) {
                     is TransactionRepository.AddResult.Added -> {
+                        slipImporter.recordSenderIfPresent(state.parsedSender)
                         val month = YearMonth.from(dateTime)
                         if (isSpending(entity.category)) savedMonths = savedMonths + month
                         summary = summary.withSaved(amount)
@@ -430,6 +436,7 @@ class SlipViewModel @Inject constructor(
                 try {
                     when (repository.add(entity, sourceImage = currentUri)) {
                         is TransactionRepository.AddResult.Added -> {
+                            slipImporter.recordSenderIfPresent(state.parsedSender)
                             autoSummary = autoSummary.withSaved(amount, entity.category, YearMonth.from(dateTime))
                         }
                         TransactionRepository.AddResult.Duplicate -> {
@@ -513,6 +520,7 @@ class SlipViewModel @Inject constructor(
         const val KEY_DRAFT_DATE_TIME = "draft_date_time"
         const val KEY_DRAFT_TIME_SOURCE = "draft_time_source"
         const val KEY_DRAFT_RECEIVER = "draft_receiver"
+        const val KEY_DRAFT_SENDER = "draft_sender"
         const val KEY_DRAFT_CATEGORY = "draft_category"
         const val KEY_DRAFT_CATEGORY_SOURCE = "draft_category_source"
         const val KEY_DRAFT_NOTE = "draft_note"

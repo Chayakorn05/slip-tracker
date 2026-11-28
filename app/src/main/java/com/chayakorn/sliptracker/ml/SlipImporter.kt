@@ -7,18 +7,17 @@ import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.AutoImportOutcome
 import com.chayakorn.sliptracker.domain.BudgetAlertFormatter
-import com.chayakorn.sliptracker.domain.CategorySource
 import com.chayakorn.sliptracker.domain.CategorySuggester
 import com.chayakorn.sliptracker.domain.CategorySuggestion
 import com.chayakorn.sliptracker.domain.ImageTime
-import com.chayakorn.sliptracker.domain.OWN_TRANSFER
 import com.chayakorn.sliptracker.domain.OcrBlock
 import com.chayakorn.sliptracker.domain.OcrLine
-import com.chayakorn.sliptracker.domain.OwnAccountMatcher
+import com.chayakorn.sliptracker.domain.OwnerNameLearner
 import com.chayakorn.sliptracker.domain.ReceiverResolver
 import com.chayakorn.sliptracker.domain.ResolvedTime
 import com.chayakorn.sliptracker.domain.SlipKey
 import com.chayakorn.sliptracker.domain.SlipParser
+import com.chayakorn.sliptracker.domain.ThaiSlipParser
 import com.chayakorn.sliptracker.domain.TimeRange
 import com.chayakorn.sliptracker.domain.TxnTimeResolver
 import com.chayakorn.sliptracker.domain.UNCATEGORIZED
@@ -83,6 +82,7 @@ class SlipImporter @Inject constructor(
         val amountSatang: Long?,
         val resolvedTime: ResolvedTime,
         val receiver: String?,
+        val sender: String? = null,
         val categorySuggestion: CategorySuggestion?,
         val readErrors: List<String>,
     )
@@ -134,8 +134,9 @@ class SlipImporter @Inject constructor(
                 now = LocalDateTime.now(),
                 thaiLines = thaiLines,
             )
+            val sender = ThaiSlipParser.parseSender(thaiLines)
             val receiver = ReceiverResolver.resolve(thaiOcrLines, lines)?.text
-            val suggestion = suggestCategory(receiver, lines)
+            val suggestion = suggestCategory(receiver)
             val category = suggestion?.category ?: UNCATEGORIZED
 
             val entity = TransactionEntity(
@@ -149,12 +150,15 @@ class SlipImporter @Inject constructor(
             )
 
             when (repository.add(entity, sourceImage = uri)) {
-                is TransactionRepository.AddResult.Added -> ImportResult.Saved(
-                    amountSatang = amount,
-                    category = category,
-                    categorySuggested = suggestion != null,
-                    txnMonth = YearMonth.from(resolvedTime.dateTime),
-                )
+                is TransactionRepository.AddResult.Added -> {
+                    recordSenderIfPresent(sender)
+                    ImportResult.Saved(
+                        amountSatang = amount,
+                        category = category,
+                        categorySuggested = suggestion != null,
+                        txnMonth = YearMonth.from(resolvedTime.dateTime),
+                    )
+                }
                 TransactionRepository.AddResult.Duplicate -> ImportResult.Duplicate
             }
         } catch (e: CancellationException) {
@@ -200,8 +204,9 @@ class SlipImporter @Inject constructor(
 
         val amount = SlipParser.parseAmount(lines)
         val resolvedTime = TxnTimeResolver.resolve(lines, imageTime.getOrNull(), LocalDateTime.now(), thaiLines)
+        val sender = ThaiSlipParser.parseSender(thaiLines)
         val receiver = ReceiverResolver.resolve(thaiOcrLines, lines)?.text
-        val suggestion = if (suggestCategory) suggestCategory(receiver, lines) else null
+        val suggestion = if (suggestCategory) suggestCategory(receiver) else null
 
         val errors = listOfNotNull(
             qr.exceptionOrNull()?.let { "อ่าน QR ไม่สำเร็จ: ${it.message}" },
@@ -219,6 +224,7 @@ class SlipImporter @Inject constructor(
             amountSatang = amount,
             resolvedTime = resolvedTime,
             receiver = receiver,
+            sender = sender,
             categorySuggestion = suggestion,
             readErrors = errors,
         )
@@ -289,19 +295,25 @@ class SlipImporter @Inject constructor(
         return SlipKey.of(emptyList(), hash)
     }
 
-    private suspend fun suggestCategory(
-        receiver: String?,
-        mlkitLines: List<OcrLine>,
-    ): CategorySuggestion? {
-        // ตรวจเลขบัญชีตัวเองจาก ML Kit ก่อนชื่อผู้รับ เพราะ OCR มักอ่านชื่อภาษาไทยเพี้ยน
-        val ownNumbers = attempt { settings.getOwnAccountNumbers() }.getOrDefault(emptyList())
-        if (OwnAccountMatcher.isOwnAccountTransfer(mlkitLines, ownNumbers)) {
-            return CategorySuggestion(OWN_TRANSFER, CategorySource.OWN_ACCOUNT_NUMBER)
+    /** บันทึกสถิติชื่อผู้โอนหลังสลิปถูกบันทึกสำเร็จ (บันทึกเฉพาะเมื่อ parser อ่านชื่อผู้โอนได้) */
+    suspend fun recordSenderIfPresent(sender: String?) {
+        if (!sender.isNullOrBlank()) {
+            attempt { settings.recordSender(sender) }
         }
+    }
+
+    private suspend fun suggestCategory(receiver: String?): CategorySuggestion? {
         if (receiver.isNullOrBlank()) return null
         val ownNames = attempt { settings.getOwnAccountNames() }.getOrDefault(emptyList())
+        val senderCounts = attempt { settings.getSenderCounts() }.getOrDefault(emptyMap())
+        val learnedOwnerKeys = OwnerNameLearner.learnOwner(senderCounts)
         val history = attempt { repository.receiverCategoryHistory() }.getOrDefault(emptyList())
-        return CategorySuggester.suggest(receiver, ownNames, history)
+        return CategorySuggester.suggest(
+            receiver = receiver,
+            ownAccountNames = ownNames,
+            history = history,
+            learnedOwnerKeys = learnedOwnerKeys,
+        )
     }
 
     /** รันงานแล้วห่อผลเป็น Result โดยไม่กลืน CancellationException */
