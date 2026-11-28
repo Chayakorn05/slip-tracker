@@ -177,7 +177,7 @@ object ThaiSlipParser {
     fun parseSender(lines: List<String>): String? {
         val idx = findSenderLineIndex(lines) ?: return null
         val rawLine = lines[idx]
-        if (lines.any { ARROW_LINE_REGEX.matches(normalize(it)) }) {
+        if (hasArrowLine(lines)) {
             return cleanTrueMoneyNameCandidate(rawLine)
         }
         val line = normalize(rawLine)
@@ -192,6 +192,13 @@ object ThaiSlipParser {
      * หาตำแหน่งบรรทัดคำนำหน้าผู้รับ ("ไปยัง", "ถึง", "ผู้รับ", ฯลฯ) ที่สลิปใช้ (null = สลิปแบบไม่มีคำนำหน้า เช่น K PLUS)
      * ใช้ร่วมกับ [ReceiverResolver] เพื่อกำหนดขอบเขตบนของการค้นหาชื่อผู้รับภาษาอังกฤษจาก ML Kit
      */
+    /**
+     * ควรอ่านบรรทัดชื่อผู้รับซ้ำแบบตัดเฉพาะบรรทัดไหม (F1)
+     * วัดกับสลิปจริง: ช่วยมากกับสลิปที่ไม่มีป้าย "ไปยัง" (K PLUS, MAKE) แต่ทำให้ Krungthai ที่มีป้ายแย่ลง
+     * จึงอ่านซ้ำเฉพาะเมื่อหาป้ายผู้รับไม่เจอ
+     */
+    fun shouldRereadReceiverLine(lines: List<String>): Boolean = findReceiverLabelIndex(lines) == null
+
     fun findReceiverLabelIndex(lines: List<String>): Int? {
         val indexed = toIndexedLines(lines)
         if (indexed.isEmpty()) return null
@@ -233,6 +240,26 @@ object ThaiSlipParser {
         lines.mapIndexed { index, raw -> IndexedLine(index, normalize(raw)) }
             .filter { it.text.isNotEmpty() }
 
+    fun hasArrowLine(lines: List<String>): Boolean =
+        lines.any { ARROW_LINE_REGEX.matches(normalize(it)) }
+
+    /**
+     * ทำความสะอาดบรรทัดชื่อผู้รับที่เลือกไว้แล้ว:
+     * ตัดคำนำหน้า (เช่น "ไปยัง"), ขยะหน้าคำนำหน้าชื่อ, อัญประกาศ/ดอกจันท้าย,
+     * และคืน null หากเป็นชื่อธนาคาร เลขบัญชี หรือขยะ OCR
+     */
+    fun cleanReceiverLine(text: String, isTrueMoney: Boolean = false): String? {
+        if (isTrueMoney) {
+            return cleanTrueMoneyNameCandidate(text, ::cleanReceiverCandidate)
+        }
+        val line = normalize(text)
+        val parsedLabel = matchReceiverLabel(line)
+        if (parsedLabel != null && !isPlausibleNameBeforeLabel(parsedLabel.first)) {
+            cleanReceiverCandidate(parsedLabel.second)?.let { return it }
+        }
+        return cleanReceiverCandidate(line)
+    }
+
     /**
      * เดาชื่อผู้รับ / ร้านค้า จากข้อความ OCR ภาษาไทย (null = หาไม่เจอ)
      *
@@ -246,16 +273,7 @@ object ThaiSlipParser {
      */
     fun parseReceiver(lines: List<String>): String? {
         val idx = findReceiverLineIndex(lines) ?: return null
-        val rawLine = lines[idx]
-        if (lines.any { ARROW_LINE_REGEX.matches(normalize(it)) }) {
-            return cleanTrueMoneyNameCandidate(rawLine, ::cleanReceiverCandidate)
-        }
-        val line = normalize(rawLine)
-        val parsedLabel = matchReceiverLabel(line)
-        if (parsedLabel != null && !isPlausibleNameBeforeLabel(parsedLabel.first)) {
-            cleanReceiverCandidate(parsedLabel.second)?.let { return it }
-        }
-        return cleanReceiverCandidate(line)
+        return cleanReceiverLine(lines[idx], isTrueMoney = hasArrowLine(lines))
     }
 
     private fun findArrowLinePos(lines: List<IndexedLine>): Int =

@@ -78,10 +78,13 @@ class ThaiOcrBenchmarkTest {
                 "mlkitAlignedText",
                 "mlkitAlignedConf",
                 "sender",
+                "receiverReread",
+                "rereadMs",
             ).joinToString("\t"),
         )
 
         var totalTessMs = 0L
+        var totalRereadMs = 0L
         var amountFoundCount = 0
         var exactSlipTimeCount = 0
         var monthMatchCount = 0
@@ -126,7 +129,26 @@ class ThaiOcrBenchmarkTest {
 
             val receiverDebug = ReceiverResolver.resolveWithDebug(thaiOcrLines, lines)
             val receiverChoice = receiverDebug.choice
-            val receiver = receiverChoice?.text
+            val thaiLineBox = receiverDebug.thaiReceiverLine
+
+            var receiverReread: String? = null
+            var rereadMs = 0L
+            if (options.rereadReceiverLine &&
+                receiverChoice?.source == ReceiverResolver.Source.THAI &&
+                thaiLineBox != null &&
+                ThaiSlipParser.shouldRereadReceiverLine(thaiOcrLines.map { it.text })
+            ) {
+                val rereadStartMs = System.currentTimeMillis()
+                val rawReread = ThaiTextReader.readLineRegion(context, uri, thaiLineBox)
+                rereadMs = System.currentTimeMillis() - rereadStartMs
+                totalRereadMs += rereadMs
+                if (rawReread != null) {
+                    val isTrueMoney = ThaiSlipParser.hasArrowLine(thaiLines)
+                    receiverReread = ThaiSlipParser.cleanReceiverLine(rawReread, isTrueMoney = isTrueMoney)
+                }
+            }
+
+            val receiver = receiverReread ?: receiverChoice?.text
             if (!receiver.isNullOrBlank()) receiverFoundCount++
 
             val thaiMonthToken = ThaiSlipParser.findThaiMonthMatch(thaiLines)?.token.orEmpty()
@@ -164,6 +186,8 @@ class ThaiOcrBenchmarkTest {
                     sanitizeCell(receiverDebug.mlkitAlignedText.orEmpty()),
                     formatConfidence(receiverDebug.mlkitAlignedConf),
                     sanitizeCell(sender.orEmpty()),
+                    sanitizeCell(receiverReread.orEmpty()),
+                    rereadMs.toString(),
                 ).joinToString("\t"),
             )
         }
@@ -172,6 +196,7 @@ class ThaiOcrBenchmarkTest {
 
         val count = imageFiles.size
         val avgTessMs = totalTessMs.toDouble() / count
+        val avgRereadMs = totalRereadMs.toDouble() / count
         val pctAmount = 100.0 * amountFoundCount / count
         val pctSlipTime = 100.0 * exactSlipTimeCount / count
         val pctMonthMatch = 100.0 * monthMatchCount / count
@@ -181,10 +206,11 @@ class ThaiOcrBenchmarkTest {
             TAG,
             String.format(
                 Locale.US,
-                "variant=%s count=%d avgTessMs=%.1f amountFound=%.1f%% slipTextTime=%.1f%% monthMatchesFile=%.1f%% receiverNonBlank=%.1f%% tsv=%s",
+                "variant=%s count=%d avgTessMs=%.1f avgRereadMs=%.1f amountFound=%.1f%% slipTextTime=%.1f%% monthMatchesFile=%.1f%% receiverNonBlank=%.1f%% tsv=%s",
                 variant,
                 count,
                 avgTessMs,
+                avgRereadMs,
                 pctAmount,
                 pctSlipTime,
                 pctMonthMatch,
@@ -217,6 +243,7 @@ class ThaiOcrBenchmarkTest {
 
     private fun optionsForVariant(variant: String): ThaiOcrOptions = when (variant) {
         "base" -> ThaiOcrOptions()
+        "noreread" -> ThaiOcrOptions(rereadReceiverLine = false)
         "legacy" -> ThaiOcrOptions(grayscale = false, binarize = false)
         "gray" -> ThaiOcrOptions(grayscale = true, binarize = false)
         "gray_contrast" -> ThaiOcrOptions(grayscale = true, contrast = 1.5f, binarize = false)
@@ -225,7 +252,7 @@ class ThaiOcrBenchmarkTest {
         "big_gray" -> ThaiOcrOptions(maxSidePx = 1600, grayscale = true, binarize = false)
         "sparse" -> ThaiOcrOptions(pageSegMode = TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT)
         else -> throw IllegalArgumentException(
-            "ไม่รู้จัก variant '$variant' (รองรับ: base, legacy, gray, gray_contrast, otsu, big, big_gray, sparse)",
+            "ไม่รู้จัก variant '$variant' (รองรับ: base, crop, legacy, gray, gray_contrast, otsu, big, big_gray, sparse)",
         )
     }
 

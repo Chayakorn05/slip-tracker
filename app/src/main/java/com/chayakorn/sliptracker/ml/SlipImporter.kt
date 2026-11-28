@@ -101,7 +101,10 @@ class SlipImporter @Inject constructor(
      * 4. แปลงยอดเงิน, เวลา, ชื่อผู้รับ และเดาหมวด (ถ้าเดาไม่ได้ใช้ [UNCATEGORIZED])
      * 5. ย่อรูปและบันทึกลงฐานข้อมูล — ถ้ายอดอ่านไม่ได้คืน [ImportResult.NoAmount] โดยไม่บันทึกเด็ดขาด
      */
-    suspend fun importSlip(uri: Uri): ImportResult {
+    suspend fun importSlip(
+        uri: Uri,
+        thaiOcrOptions: ThaiOcrOptions = ThaiOcrOptions(),
+    ): ImportResult {
         return try {
             val slipKey = readSlipKey(uri)
             if (slipKey == null) {
@@ -112,7 +115,7 @@ class SlipImporter @Inject constructor(
                 return ImportResult.Duplicate
             }
 
-            val ocrAndTime = readOcrAndTime(uri)
+            val ocrAndTime = readOcrAndTime(uri, thaiOcrOptions)
             if (ocrAndTime.ocr.isFailure) {
                 val err = ocrAndTime.ocr.exceptionOrNull()
                 return ImportResult.Failed(err?.message ?: err?.javaClass?.simpleName ?: "อ่าน OCR ไม่สำเร็จ")
@@ -135,7 +138,7 @@ class SlipImporter @Inject constructor(
                 thaiLines = thaiLines,
             )
             val sender = ThaiSlipParser.parseSender(thaiLines)
-            val receiver = ReceiverResolver.resolve(thaiOcrLines, lines)?.text
+            val receiver = resolveReceiver(uri, thaiOcrLines, lines, thaiOcrOptions)
             val suggestion = suggestCategory(receiver)
             val category = suggestion?.category ?: UNCATEGORIZED
 
@@ -176,10 +179,11 @@ class SlipImporter @Inject constructor(
         uri: Uri,
         fallbackSlipKey: String? = null,
         suggestCategory: Boolean = true,
+        thaiOcrOptions: ThaiOcrOptions = ThaiOcrOptions(),
     ): SlipReadResult = coroutineScope {
         val qrJob = async { attempt { QrReader.read(appContext, uri) } }
         val ocrJob = async { attempt { TextReader.read(appContext, uri) } }
-        val thaiOcrJob = async { attempt { ThaiTextReader.readLines(appContext, uri) } }
+        val thaiOcrJob = async { attempt { ThaiTextReader.readLines(appContext, uri, thaiOcrOptions) } }
         val timeJob = async { attempt { ImageTimeReader.read(appContext, uri) } }
         val hashJob = async {
             attempt {
@@ -205,7 +209,7 @@ class SlipImporter @Inject constructor(
         val amount = SlipParser.parseAmount(lines)
         val resolvedTime = TxnTimeResolver.resolve(lines, imageTime.getOrNull(), LocalDateTime.now(), thaiLines)
         val sender = ThaiSlipParser.parseSender(thaiLines)
-        val receiver = ReceiverResolver.resolve(thaiOcrLines, lines)?.text
+        val receiver = resolveReceiver(uri, thaiOcrLines, lines, thaiOcrOptions)
         val suggestion = if (suggestCategory) suggestCategory(receiver) else null
 
         val errors = listOfNotNull(
@@ -275,9 +279,34 @@ class SlipImporter @Inject constructor(
         return SlipKey.of(qrTexts, null) ?: computeSha256Key(uri)
     }
 
-    private suspend fun readOcrAndTime(uri: Uri): OcrAndTimeResult = coroutineScope {
+    private suspend fun resolveReceiver(
+        uri: Uri,
+        thaiOcrLines: List<OcrLine>,
+        mlkitLines: List<OcrLine>,
+        options: ThaiOcrOptions,
+    ): String? {
+        val debug = ReceiverResolver.resolveWithDebug(thaiOcrLines, mlkitLines)
+        val choice = debug.choice ?: return null
+        val lineBox = debug.thaiReceiverLine
+        if (choice.source == ReceiverResolver.Source.THAI &&
+            lineBox != null &&
+            options.rereadReceiverLine &&
+            ThaiSlipParser.shouldRereadReceiverLine(thaiOcrLines.map { it.text })
+        ) {
+            val rereadRaw = attempt {
+                ThaiTextReader.readLineRegion(appContext, uri, lineBox)
+            }.getOrNull()
+            if (rereadRaw != null) {
+                val isTrueMoney = ThaiSlipParser.hasArrowLine(thaiOcrLines.map { it.text })
+                ThaiSlipParser.cleanReceiverLine(rereadRaw, isTrueMoney = isTrueMoney)?.let { return it }
+            }
+        }
+        return choice.text
+    }
+
+    private suspend fun readOcrAndTime(uri: Uri, thaiOcrOptions: ThaiOcrOptions): OcrAndTimeResult = coroutineScope {
         val ocrJob = async { attempt { TextReader.read(appContext, uri) } }
-        val thaiOcrJob = async { attempt { ThaiTextReader.readLines(appContext, uri) } }
+        val thaiOcrJob = async { attempt { ThaiTextReader.readLines(appContext, uri, thaiOcrOptions) } }
         val timeJob = async { attempt { ImageTimeReader.read(appContext, uri) } }
         OcrAndTimeResult(
             ocr = ocrJob.await(),

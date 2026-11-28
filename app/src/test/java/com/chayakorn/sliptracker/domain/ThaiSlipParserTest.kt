@@ -1,6 +1,8 @@
 package com.chayakorn.sliptracker.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -515,5 +517,43 @@ class ThaiSlipParserTest {
         assertEquals(1, ThaiSlipParser.findSenderLineIndex(kplusOwnTransfer))
         assertEquals(4, ThaiSlipParser.findReceiverLineIndex(kplusOwnTransfer))
         assertEquals("นาย สมชาย ใจดี", ThaiSlipParser.parseReceiver(kplusOwnTransfer))
+    }
+
+    @Test
+    fun `cleanReceiverLine strips leading honorific garbage, trailing quote stars, labels, and rejects junk`() {
+        assertEquals("นาย สมชาย ใจดี", ThaiSlipParser.cleanReceiverLine("ฮิ) นาย สมชาย ใจดี"))
+        assertEquals("น.ส. สุดา มีสุข", ThaiSlipParser.cleanReceiverLine("กขค)  น.ส. สุดา มีสุข"))
+        assertEquals("นาย สมชาย ใจดี", ThaiSlipParser.cleanReceiverLine("นาย สมชาย ใจดี\"* *"))
+        assertEquals("นาย สมชาย ใจดี", ThaiSlipParser.cleanReceiverLine("ฮิ) นาย สมชาย ใจดี\"* *"))
+        assertEquals("ร้าน ป้าแดง", ThaiSlipParser.cleanReceiverLine("ภข' ไปยัง ร้าน ป้าแดง\"\"”"))
+        assertEquals("บจก. ตัวอย่าง การค้า", ThaiSlipParser.cleanReceiverLine("\"บจก. ตัวอย่าง การค้า\""))
+        assertEquals("นาย สมชาย ใ***", ThaiSlipParser.cleanReceiverLine("นาย สมชาย ใ***"))
+        assertEquals(
+            "สมชาย ใจดี",
+            ThaiSlipParser.cleanReceiverLine("ผู้รับ ”สมชาย ใจดี", isTrueMoney = true),
+        )
+
+        val junkLines = listOf(
+            "",
+            "   ",
+            "กข",
+            "99",
+            "พร้อมเพย์",
+            "ธ.กสิกรไทย",
+            "XXX-X-XX123-4",
+            "%%%-%-%%99-9",
+            "จำนวนเงิน 50.00 บาท",
+            "\"* *",
+        )
+        for (junk in junkLines) {
+            assertNull("Expected null for junk line: $junk", ThaiSlipParser.cleanReceiverLine(junk))
+        }
+    }
+
+    @Test
+    fun `re-read the receiver line only when there is no receiver label`() {
+        // K PLUS ไม่มีป้าย "ไปยัง" → อ่านซ้ำ (วัดแล้วแม่นขึ้น) / Krungthai มีป้าย → ไม่อ่านซ้ำ (วัดแล้วแย่ลง)
+        assertTrue(ThaiSlipParser.shouldRereadReceiverLine(listOf("นาย สมชาย ใจดี", "ธ.กสิกรไทย", "xxx-x-x1234-x", "น.ส. สุดา มีสุข", "ธ.กรุงไทย")))
+        assertFalse(ThaiSlipParser.shouldRereadReceiverLine(listOf("ฮิ  จาก", "นาย สมชาย ใจดี", "กรุงไทย", "ฮิ'  ไปยัง", "น.ส. สุดา มีสุข", "พร้อมเพย์")))
     }
 }

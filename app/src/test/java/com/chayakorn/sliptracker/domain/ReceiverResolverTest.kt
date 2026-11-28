@@ -391,4 +391,23 @@ class ReceiverResolverTest {
         val mlkit = listOf(line("Amphoe Mueang Chang Wat Phayao", top = 900, confidence = 0.95f))
         assertNull(ReceiverResolver.resolve(thai, mlkit))
     }
+
+    @Test
+    fun `resolveWithDebug exposes chosen Thai receiver line box and index`() {
+        val receiverLine = line("ฮิ) นาย สมชาย ใจดี", top = 460, bottom = 500, left = 120, right = 540, confidence = 0.72f)
+        val thaiLines = listOf(
+            line("โอนเงินสำเร็จ", top = 100, confidence = 0.92f),
+            line("นาย สมศักดิ์ ทดสอบ", top = 240, confidence = 0.90f),
+            line("XXX-X-XX123-4", top = 300, confidence = 0.90f),
+            receiverLine,
+            line("ธ.กรุงไทย", top = 520, confidence = 0.91f),
+        )
+        val debug = ReceiverResolver.resolveWithDebug(thaiLines, emptyList())
+        assertEquals(
+            ReceiverResolver.ReceiverChoice("นาย สมชาย ใจดี", ReceiverResolver.Source.THAI),
+            debug.choice,
+        )
+        assertEquals(receiverLine, debug.thaiReceiverLine)
+        assertEquals(3, debug.thaiReceiverLineIndex)
+    }
 }
