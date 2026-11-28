@@ -217,4 +217,31 @@ class SlipParserTest {
         val values = SlipParser.findAmountCandidates(listOf(line("50.00 / 0.00", 60))).map { it.satang }
         assertEquals(listOf(5000L), values)
     }
+
+    /**
+     * สลิปเป๋าตังจริง (A3.1, ตัวอักษรถูกปิดเป็น a และตัวเลขเปลี่ยนเป็นค่าปลอม):
+     * ยอดเป็นจำนวนเต็ม "50 บาท" ที่ ML Kit อ่านเป็น "50 unn" ไม่มีทศนิยม เดิมจึงหายอดไม่เจอ
+     */
+    @Test
+    fun `PaoTang integer amount followed by baht is found`() {
+        val lines = listOf(
+            line("aaaaaaaa1", 27),
+            line("aaa a2", 75),           // โลโก้ตัวใหญ่ ไม่ใช่ยอดเงิน
+            line("12 a.3. 2569", 24),
+            line("888 aaaaaaaa 1234", 21),  // เลขบัญชี/เลขอ้างอิง ต้องไม่ถูกจับ
+            line("50 unn", 39),
+            line("0 Un", 20),              // ค่าธรรมเนียม 0 บาท
+            line("9aaaaaaaaa 9 a.a. 2569 16:06:12", 30),
+        )
+        assertEquals(5000L, SlipParser.parseAmount(lines))
+        assertEquals(listOf(5000L), SlipParser.findAmountCandidates(lines).map { it.satang })
+    }
+
+    @Test
+    fun `integer amount is only accepted when the whole line is number plus baht`() {
+        assertEquals(null, SlipParser.parseAmount(listOf(line("Ref 123 Un", 40))))
+        assertEquals(null, SlipParser.parseAmount(listOf(line("1234 5678", 40))))
+        assertEquals(null, SlipParser.parseAmount(listOf(line("50 lu", 40))))
+        assertEquals(120000L, SlipParser.parseAmount(listOf(line("1,200 Uin", 40))))
+    }
 }

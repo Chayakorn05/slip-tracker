@@ -70,6 +70,7 @@ class ThaiOcrBenchmarkTest {
                 "receiver",
                 "thaiMonthToken",
                 "thaiLinesJoined",
+                "mlkitLines",
             ).joinToString("\t"),
         )
 
@@ -124,6 +125,11 @@ class ThaiOcrBenchmarkTest {
                 .filter { it.isNotEmpty() }
                 .joinToString(" | ")
 
+            // บรรทัดจาก ML Kit แบบ "ข้อความ@top@ความสูง" ไว้ทำ test case ของยอดเงิน/วันที่ (A3.1)
+            val mlkitLines = lines
+                .map { "${sanitizeCell(it.text)}@${it.top}@${it.bottom - it.top}" }
+                .joinToString(" | ")
+
             val bank = sanitizeCell(file.parentFile?.name.orEmpty())
             val fileName = sanitizeCell(file.name)
 
@@ -140,6 +146,7 @@ class ThaiOcrBenchmarkTest {
                     sanitizeCell(receiver.orEmpty()),
                     sanitizeCell(thaiMonthToken),
                     thaiLinesJoined,
+                    mlkitLines,
                 ).joinToString("\t"),
             )
         }

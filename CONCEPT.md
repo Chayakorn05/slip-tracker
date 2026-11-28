@@ -213,7 +213,7 @@ ml/      ← QrReader, TextReader, ThaiTextReader, ImageTimeReader, AlbumSlipSca
 ```
 
 ### Test
-- **Unit test (รันบนคอม):** 156 ข้อ ใน `app/src/test` → `.\gradlew.bat :app:testDebugUnitTest` (GitHub Actions รันให้ทุก PR)
+- **Unit test (รันบนคอม):** 172 ข้อ ใน `app/src/test` → `.\gradlew.bat :app:testDebugUnitTest` (GitHub Actions รันให้ทุก PR)
 - **Instrumented test (รันบน emulator):** 45 ข้อ (DAO, Migration, รูปย่อ/ลบ/เลิกทำ, สำรอง/กู้คืน, Tesseract และ Compose UI) ใน `app/src/androidTest` → `$env:ANDROID_SERIAL = 'emulator-5554'; .\gradlew.bat :app:connectedDebugAndroidTest`
   (อย่ารันตอนมือถือจริงต่ออยู่โดยไม่ระบุ `ANDROID_SERIAL` เพราะ Gradle จะถอนแอปแล้วติดตั้งใหม่ ข้อมูลในแอปจะหาย; หรือรันเฉพาะ UI test ด้วย `adb -s emulator-5554 shell am instrument -w -e package com.chayakorn.sliptracker.ui com.chayakorn.sliptracker.test/androidx.test.runner.AndroidJUnitRunner`)
 
@@ -279,6 +279,7 @@ ml/      ← QrReader, TextReader, ThaiTextReader, ImageTimeReader, AlbumSlipSca
 ### ทำแล้วหลัง MVP
 | PR | งาน |
 |---|---|
+| A3.1 | **test case จากสลิปจริง 5 ธนาคาร + แก้ 2 บั๊กที่เจอ:** สร้าง `RealSlipRegressionTest` 12 ข้อ (K PLUS, Krungthai, MAKE, TrueMoney ธนาคารละ 3) จากผลอ่านจริงบน emulator โดยสคริปต์ปิดข้อมูลอัตโนมัติ (ทุกบรรทัดยกเว้นยอดเงินและวันเวลา ตัวอักษร→X ตัวเลข→0) และใช้เฉพาะสลิปที่ ML Kit กับ Tesseract อ่านยอดตรงกันและวันที่สอดคล้องกับไฟล์ / **บั๊ก 1:** สลิปเป๋าตังยอดเป็นจำนวนเต็ม (`50 บาท` → ML Kit อ่าน `50 unn`) หายอดไม่เจอ → `SlipParser` รับบรรทัดที่มีแค่จำนวนเต็ม + คำว่าบาทแบบที่ OCR อ่าน (`Un/Uin/unn/uNn/um/...`) / **บั๊ก 2:** Tesseract อ่านเดือนไทยผิดเป็นเดือนถัดไป (17 พ.ย. → ธ.ค.) → `TxnTimeResolver` ไม่เชื่อเดือนไทยที่ทำให้วันโอนอยู่หลังเวลาเซฟรูปเกิน 1 วัน แล้วเดาเดือนแทน / ผลวัดซ้ำ 142 ใบ: หายอดเจอ 97.9% → 99.3%, เดือนตรงกับไฟล์ 99.3% → 100% / สลิปที่ชื่อผู้รับตรงกับผู้โอนเหลือ 1 ใบ (กรุงไทย → กสิกรไทย คนละบัญชี น่าจะเป็นการโอนเข้าบัญชีตัวเองจริง) |
 | E2 | **OCR ภาษาไทยแม่นขึ้นด้วยการปรับภาพ + จูน parser (วัดด้วยสลิปจริง 142 ใบ):** ปรับภาพเป็นขาวดำแบบ Otsu ก่อนส่ง Tesseract เป็นค่าเริ่มต้น / ลอง `tessdata_best` แล้วไม่ใช้ (ผลเท่ากันแต่ช้ากว่า 3.7 เท่า แอปใหญ่ขึ้น 6.5 MB) / บังคับอัปเดตไฟล์โมเดลเมื่อขนาดเปลี่ยน / จูน `ThaiSlipParser` สำหรับ Krungthai (ชื่อผู้รับอยู่บรรทัดถัดจาก "ไปยัง") และ K PLUS (ขยะหน้าคำนำหน้าชื่อ) + เดือนย่อแบบ `พุย.` / ผล: ชื่อผู้รับที่ดูถูกต้อง 61 → 137 จาก 142 ใบ, ต้องเดาเดือน 8 → 3 ใบ, เวลา ~440 ms/ใบเท่าเดิม / เพิ่ม `ThaiOcrBenchmarkTest` (ข้ามเองถ้าไม่มีรูปใน `/sdcard/Download/slipbench/`) รายละเอียดใน docs/ROADMAP.md |
 | E1 | **บันทึกสลิปอัตโนมัติ (`ml/SlipImporter.kt`):** pipeline นำเข้าสลิป 1 ใบใช้ร่วมกันทั้งหน้ายืนยัน การสแกนอัลบั้ม และปุ่ม "บันทึกที่เหลือทั้งหมด" (เช็กซ้ำก่อนรัน OCR, อ่านยอดไม่ได้ → ไม่บันทึก) / สแกนอัลบั้มบันทึกให้เลยพร้อม progress และสรุป "บันทึกแล้ว X · รอเลือกหมวด Y · ซ้ำ Z · อ่านยอดไม่ได้ W" + เตือนงบ / ชิป "รอเลือกหมวด (n)" → หน้ารายการ `ไม่ระบุ` → bottom sheet แตะหมวดครั้งเดียว / ชิป "อ่านยอดไม่ได้ (n) — ตรวจเอง" เก็บ Uri ใน DataStore ถาวร / สแกนไล่จากเก่าไปใหม่และเลื่อนเวลาสแกนไปแค่ใบที่อ่านจริง (กันสลิปหายเมื่อติดเพดาน) / `ImageTimeReader` อ่าน `DATE_MODIFIED` ของ MediaStore เมื่อไม่มีเวลาอื่น / โค้ดส่วนใหญ่เขียนโดย Antigravity CLI แล้ว Claude ตรวจ แก้ compile error และบั๊ก 3 ข้อจากรีวิว ทดสอบ end-to-end บน emulator ด้วย release APK |
 | #1 | MVP ขั้น 0–10 |
