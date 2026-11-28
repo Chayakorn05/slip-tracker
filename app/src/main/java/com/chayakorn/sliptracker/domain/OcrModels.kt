@@ -17,6 +17,7 @@ data class OcrLine(
     val top: Int,
     val right: Int,
     val bottom: Int,
+    val confidence: Float? = null,
 ) {
     /** ความสูงของบรรทัด ใช้เดาว่าตัวอักษรใหญ่แค่ไหน (ยอดเงินบนสลิปมักตัวใหญ่สุด) */
     val height: Int get() = bottom - top

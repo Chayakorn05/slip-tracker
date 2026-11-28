@@ -11,10 +11,11 @@ import com.chayakorn.sliptracker.domain.CategorySuggester
 import com.chayakorn.sliptracker.domain.CategorySuggestion
 import com.chayakorn.sliptracker.domain.ImageTime
 import com.chayakorn.sliptracker.domain.OcrBlock
+import com.chayakorn.sliptracker.domain.OcrLine
+import com.chayakorn.sliptracker.domain.ReceiverResolver
 import com.chayakorn.sliptracker.domain.ResolvedTime
 import com.chayakorn.sliptracker.domain.SlipKey
 import com.chayakorn.sliptracker.domain.SlipParser
-import com.chayakorn.sliptracker.domain.ThaiSlipParser
 import com.chayakorn.sliptracker.domain.TimeRange
 import com.chayakorn.sliptracker.domain.TxnTimeResolver
 import com.chayakorn.sliptracker.domain.UNCATEGORIZED
@@ -85,7 +86,7 @@ class SlipImporter @Inject constructor(
 
     private data class OcrAndTimeResult(
         val ocr: Result<List<OcrBlock>>,
-        val thaiOcr: Result<List<String>>,
+        val thaiOcr: Result<List<OcrLine>>,
         val imageTime: Result<ImageTime?>,
     )
 
@@ -116,7 +117,8 @@ class SlipImporter @Inject constructor(
 
             val blocks = ocrAndTime.ocr.getOrDefault(emptyList())
             val lines = blocks.flatMap { it.lines }
-            val thaiLines = ocrAndTime.thaiOcr.getOrDefault(emptyList())
+            val thaiOcrLines = ocrAndTime.thaiOcr.getOrDefault(emptyList())
+            val thaiLines = thaiOcrLines.map { it.text }
 
             val amount = SlipParser.parseAmount(lines)
             if (amount == null || amount <= 0L) {
@@ -129,7 +131,7 @@ class SlipImporter @Inject constructor(
                 now = LocalDateTime.now(),
                 thaiLines = thaiLines,
             )
-            val receiver = ThaiSlipParser.parseReceiver(thaiLines)
+            val receiver = ReceiverResolver.resolve(thaiOcrLines, lines)?.text
             val suggestion = suggestCategory(receiver)
             val category = suggestion?.category ?: UNCATEGORIZED
 
@@ -170,7 +172,7 @@ class SlipImporter @Inject constructor(
     ): SlipReadResult = coroutineScope {
         val qrJob = async { attempt { QrReader.read(appContext, uri) } }
         val ocrJob = async { attempt { TextReader.read(appContext, uri) } }
-        val thaiOcrJob = async { attempt { ThaiTextReader.read(appContext, uri) } }
+        val thaiOcrJob = async { attempt { ThaiTextReader.readLines(appContext, uri) } }
         val timeJob = async { attempt { ImageTimeReader.read(appContext, uri) } }
         val hashJob = async {
             attempt {
@@ -190,11 +192,12 @@ class SlipImporter @Inject constructor(
         val slipKey = SlipKey.of(qrTexts, hash.getOrNull()) ?: fallbackSlipKey
         val blocks = ocr.getOrDefault(emptyList())
         val lines = blocks.flatMap { it.lines }
-        val thaiLines = thaiOcr.getOrDefault(emptyList())
+        val thaiOcrLines = thaiOcr.getOrDefault(emptyList())
+        val thaiLines = thaiOcrLines.map { it.text }
 
         val amount = SlipParser.parseAmount(lines)
         val resolvedTime = TxnTimeResolver.resolve(lines, imageTime.getOrNull(), LocalDateTime.now(), thaiLines)
-        val receiver = ThaiSlipParser.parseReceiver(thaiLines)
+        val receiver = ReceiverResolver.resolve(thaiOcrLines, lines)?.text
         val suggestion = if (suggestCategory) suggestCategory(receiver) else null
 
         val errors = listOfNotNull(
@@ -265,7 +268,7 @@ class SlipImporter @Inject constructor(
 
     private suspend fun readOcrAndTime(uri: Uri): OcrAndTimeResult = coroutineScope {
         val ocrJob = async { attempt { TextReader.read(appContext, uri) } }
-        val thaiOcrJob = async { attempt { ThaiTextReader.read(appContext, uri) } }
+        val thaiOcrJob = async { attempt { ThaiTextReader.readLines(appContext, uri) } }
         val timeJob = async { attempt { ImageTimeReader.read(appContext, uri) } }
         OcrAndTimeResult(
             ocr = ocrJob.await(),

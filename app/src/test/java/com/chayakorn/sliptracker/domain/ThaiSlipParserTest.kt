@@ -319,4 +319,46 @@ class ThaiSlipParserTest {
         // ไม่มีจุดท้ายเลย ไม่ถือว่าเป็นเดือน (กันคำทั่วไปที่บังเอิญมีตัวอักษรเรียงกัน)
         assertEquals(null, ThaiSlipParser.findThaiMonth(listOf("พุยพุ้ย")))
     }
+
+    @Test
+    fun `findReceiverLineIndex returns original line index even with blank lines`() {
+        val linesWithBlanks = listOf(
+            "",
+            "ไปยัง",
+            "   ",
+            "พร้อมเพย์",
+            "นาย สมศักดิ์ ใจดี",
+            "จำนวนเงิน 120.00 บาท",
+        )
+        assertEquals(4, ThaiSlipParser.findReceiverLineIndex(linesWithBlanks))
+        assertEquals("นาย สมศักดิ์ ใจดี", ThaiSlipParser.parseReceiver(linesWithBlanks))
+
+        val inlineLines = listOf(
+            "โอนเงินสำเร็จ",
+            "ไปยัง ร้านข้าวมันไก่ ป้าแดง",
+            "จำนวนเงิน 50.00 บาท",
+        )
+        assertEquals(1, ThaiSlipParser.findReceiverLineIndex(inlineLines))
+        assertEquals("ร้านข้าวมันไก่ ป้าแดง", ThaiSlipParser.parseReceiver(inlineLines))
+    }
+
+    @Test
+    fun `findReceiverLabelIndex returns label index and null for label-less layouts`() {
+        val krungthai = listOf(
+            "",
+            "จาก",
+            "นาย สมชาย ตัวอย่าง",
+            "ภข' ไปยัง",
+            "พร้อมเพย์",
+        )
+        assertEquals(3, ThaiSlipParser.findReceiverLabelIndex(krungthai))
+
+        val kplus = listOf(
+            "โอนเงินสำเร็จ",
+            "นาย สมชาย ตัวอย่าง",
+            "XXX-X-x1234-x",
+            "บจก. ร้านสะดวกซื้อ ตัวอย่าง",
+        )
+        assertNull(ThaiSlipParser.findReceiverLabelIndex(kplus))
+    }
 }

@@ -1,5 +1,6 @@
 package com.chayakorn.sliptracker.ml
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.res.AssetManager
 import android.graphics.Bitmap
@@ -8,10 +9,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.net.Uri
+import androidx.exifinterface.media.ExifInterface
 import com.chayakorn.sliptracker.domain.ImageSizing
 import com.chayakorn.sliptracker.domain.ModelFileCheck
+import com.chayakorn.sliptracker.domain.OcrLine
 import com.chayakorn.sliptracker.domain.OtsuThreshold
 import com.googlecode.tesseract.android.TessBaseAPI
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +24,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import kotlin.math.roundToInt
 
 /**
  * ตัวเลือกการเตรียมภาพและโหมดอ่านของ Tesseract (E2)
@@ -53,34 +58,79 @@ object ThaiTextReader {
     private const val LANG = "tha"
     private const val MODEL_FILE = "$LANG.traineddata"
 
+    private data class DecodedBitmap(
+        val bitmap: Bitmap,
+        val originalWidth: Int,
+        val originalHeight: Int,
+    )
+
     private val mutex = Mutex()
     private var api: TessBaseAPI? = null
 
-    /** อ่านข้อความภาษาไทยเป็นบรรทัด (ข้ามบรรทัดว่าง) ทำงานบน Dispatchers.IO */
-    suspend fun read(
+    /**
+     * อ่านข้อความภาษาไทยเป็นบรรทัด พร้อมกรอบพิกัดในรูปต้นฉบับ (หลังหมุนตาม EXIF ให้ตรงกับ ML Kit)
+     * และค่าความมั่นใจเฉลี่ยของบรรทัด (0..1) ทำงานบน Dispatchers.IO
+     */
+    suspend fun readLines(
         context: Context,
         uri: Uri,
         options: ThaiOcrOptions = ThaiOcrOptions(),
-    ): List<String> = withContext(Dispatchers.IO) {
+    ): List<OcrLine> = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        val bitmap = decodeAndPreprocess(appContext, uri, options) ?: return@withContext emptyList()
+        val decoded = decodeAndPreprocess(appContext, uri, options) ?: return@withContext emptyList()
+        val bitmap = decoded.bitmap
+        // คูณกลับจากพิกัดของภาพย่อเป็นพิกัดพิกเซลของรูปต้นฉบับ เพื่อให้เทียบกรอบกับ ML Kit ได้ตรงกัน
+        val scaleX = decoded.originalWidth.toDouble() / bitmap.width
+        val scaleY = decoded.originalHeight.toDouble() / bitmap.height
         try {
             mutex.withLock {
                 val tess = getOrCreateApi(appContext)
                 // ตั้งค่า PSM ทุกครั้งเผื่อผู้เรียกเปลี่ยนโหมดระหว่างรัน benchmark บน instance เดิม
                 tess.pageSegMode = options.pageSegMode
                 tess.setImage(bitmap)
-                val raw = tess.utF8Text.orEmpty()
-                tess.clear()
-                raw.lineSequence()
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                    .toList()
+                try {
+                    // เรียก utF8Text เพื่อบังคับให้ Tesseract ประมวลผลภาพก่อนอ่าน ResultIterator
+                    tess.utF8Text
+                    val iterator = tess.resultIterator ?: return@withLock emptyList()
+                    val level = TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE
+                    val lines = mutableListOf<OcrLine>()
+                    try {
+                        iterator.begin()
+                        do {
+                            val text = iterator.getUTF8Text(level)?.trim().orEmpty()
+                            if (text.isEmpty()) continue
+                            val rect = iterator.getBoundingRect(level) ?: continue
+                            val conf = (iterator.confidence(level) / 100f).coerceIn(0f, 1f)
+                            lines.add(
+                                OcrLine(
+                                    text = text,
+                                    left = (rect.left * scaleX).roundToInt().coerceIn(0, decoded.originalWidth),
+                                    top = (rect.top * scaleY).roundToInt().coerceIn(0, decoded.originalHeight),
+                                    right = (rect.right * scaleX).roundToInt().coerceIn(0, decoded.originalWidth),
+                                    bottom = (rect.bottom * scaleY).roundToInt().coerceIn(0, decoded.originalHeight),
+                                    confidence = conf,
+                                ),
+                            )
+                        } while (iterator.next(level))
+                    } finally {
+                        iterator.delete()
+                    }
+                    lines
+                } finally {
+                    tess.clear()
+                }
             }
         } finally {
             bitmap.recycle()
         }
     }
+
+    /** อ่านข้อความภาษาไทยเป็นบรรทัด (ข้ามบรรทัดว่าง) ทำงานบน Dispatchers.IO */
+    suspend fun read(
+        context: Context,
+        uri: Uri,
+        options: ThaiOcrOptions = ThaiOcrOptions(),
+    ): List<String> = readLines(context, uri, options).map { it.text }
 
     private fun getOrCreateApi(appContext: Context): TessBaseAPI {
         api?.let { return it }
@@ -143,8 +193,9 @@ object ThaiTextReader {
         }
     }
 
-    private fun decodeAndPreprocess(appContext: Context, uri: Uri, options: ThaiOcrOptions): Bitmap? {
-        var current = decodeForOcr(appContext, uri, options.maxSidePx) ?: return null
+    private fun decodeAndPreprocess(appContext: Context, uri: Uri, options: ThaiOcrOptions): DecodedBitmap? {
+        val decoded = decodeForOcr(appContext, uri, options.maxSidePx) ?: return null
+        var current = decoded.bitmap
         if (options.grayscale || options.contrast != 1f) {
             val adjusted = applyColorAdjustments(current, options.grayscale, options.contrast)
             current.recycle()
@@ -155,15 +206,23 @@ object ThaiTextReader {
             current.recycle()
             current = binarized
         }
-        return current
+        return DecodedBitmap(current, decoded.originalWidth, decoded.originalHeight)
     }
 
-    /** ถอดรหัสรูปแบบย่อขนาดและบังคับเป็น ARGB_8888 ตามที่ TessBaseAPI ต้องการ */
-    private fun decodeForOcr(appContext: Context, uri: Uri, maxSidePx: Int): Bitmap? {
+    /** ถอดรหัสรูปแบบย่อขนาด หมุนตาม EXIF ให้ตรงกับ ML Kit และบังคับเป็น ARGB_8888 ตามที่ TessBaseAPI ต้องการ */
+    private fun decodeForOcr(appContext: Context, uri: Uri, maxSidePx: Int): DecodedBitmap? {
         val resolver = appContext.contentResolver
+        val orientation = readExifOrientation(resolver, uri)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        val swapsAxes = orientation == ExifInterface.ORIENTATION_ROTATE_90 ||
+            orientation == ExifInterface.ORIENTATION_ROTATE_270 ||
+            orientation == ExifInterface.ORIENTATION_TRANSPOSE ||
+            orientation == ExifInterface.ORIENTATION_TRANSVERSE
+        val originalWidth = if (swapsAxes) bounds.outHeight else bounds.outWidth
+        val originalHeight = if (swapsAxes) bounds.outWidth else bounds.outHeight
 
         val decodeOptions = BitmapFactory.Options().apply {
             inSampleSize = ImageSizing.inSampleSize(bounds.outWidth, bounds.outHeight, maxSidePx)
@@ -179,11 +238,47 @@ object ThaiTextReader {
             Bitmap.createScaledBitmap(sampled, w, h, true).also { sampled.recycle() }
         }
 
-        return if (scaled.config == Bitmap.Config.ARGB_8888) {
-            scaled
+        val oriented = applyExifOrientation(scaled, orientation)
+        val argb = if (oriented.config == Bitmap.Config.ARGB_8888) {
+            oriented
         } else {
-            scaled.copy(Bitmap.Config.ARGB_8888, false).also { scaled.recycle() }
+            oriented.copy(Bitmap.Config.ARGB_8888, false).also { oriented.recycle() }
         }
+        return DecodedBitmap(argb, originalWidth, originalHeight)
+    }
+
+    private fun readExifOrientation(resolver: ContentResolver, uri: Uri): Int =
+        try {
+            resolver.openInputStream(uri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        } catch (_: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+
+    /** หมุน/กลับภาพตามแท็ก EXIF เพื่อให้พิกัดตรงกับ InputImage.fromFilePath ของ ML Kit */
+    private fun applyExifOrientation(src: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.setScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.setRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.setRotate(270f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(270f)
+            else -> return src
+        }
+        return Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, true).also { src.recycle() }
     }
 
     private fun applyColorAdjustments(src: Bitmap, grayscale: Boolean, contrast: Float): Bitmap {
