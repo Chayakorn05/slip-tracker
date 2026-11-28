@@ -48,6 +48,7 @@ object TextReader {
                         top = box.top,
                         right = box.right,
                         bottom = box.bottom,
+                        confidence = line.confidence,
                     )
                 },
             )

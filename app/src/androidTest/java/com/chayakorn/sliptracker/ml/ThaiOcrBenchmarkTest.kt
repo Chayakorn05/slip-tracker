@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.chayakorn.sliptracker.domain.ImageTime
+import com.chayakorn.sliptracker.domain.ReceiverResolver
 import com.chayakorn.sliptracker.domain.SlipParser
 import com.chayakorn.sliptracker.domain.ThaiSlipParser
 import com.chayakorn.sliptracker.domain.TimeSource
@@ -71,6 +72,11 @@ class ThaiOcrBenchmarkTest {
                 "thaiMonthToken",
                 "thaiLinesJoined",
                 "mlkitLines",
+                "receiverSource",
+                "thaiReceiverText",
+                "thaiReceiverConf",
+                "mlkitAlignedText",
+                "mlkitAlignedConf",
             ).joinToString("\t"),
         )
 
@@ -89,9 +95,10 @@ class ThaiOcrBenchmarkTest {
             val lines = ocrBlocks.flatMap { it.lines }
 
             val tessStartMs = System.currentTimeMillis()
-            val thaiLines = ThaiTextReader.read(context, uri, options)
+            val thaiOcrLines = ThaiTextReader.readLines(context, uri, options)
             val tessMs = System.currentTimeMillis() - tessStartMs
             totalTessMs += tessMs
+            val thaiLines = thaiOcrLines.map { it.text }
 
             val amountSatang = SlipParser.parseAmount(lines)
             if (amountSatang != null && amountSatang > 0L) amountFoundCount++
@@ -116,7 +123,9 @@ class ThaiOcrBenchmarkTest {
             val monthMatchesFile = YearMonth.from(resolvedTime.dateTime) == fileMonth
             if (monthMatchesFile) monthMatchCount++
 
-            val receiver = ThaiSlipParser.parseReceiver(thaiLines)
+            val receiverDebug = ReceiverResolver.resolveWithDebug(thaiOcrLines, lines)
+            val receiverChoice = receiverDebug.choice
+            val receiver = receiverChoice?.text
             if (!receiver.isNullOrBlank()) receiverFoundCount++
 
             val thaiMonthToken = ThaiSlipParser.findThaiMonthMatch(thaiLines)?.token.orEmpty()
@@ -125,9 +134,9 @@ class ThaiOcrBenchmarkTest {
                 .filter { it.isNotEmpty() }
                 .joinToString(" | ")
 
-            // บรรทัดจาก ML Kit แบบ "ข้อความ@top@ความสูง" ไว้ทำ test case ของยอดเงิน/วันที่ (A3.1)
+            // บรรทัดจาก ML Kit แบบ "ข้อความ@top@ความสูง@ความมั่นใจ" ไว้ทำ test case ของยอดเงิน/วันที่ และจูน threshold
             val mlkitLines = lines
-                .map { "${sanitizeCell(it.text)}@${it.top}@${it.bottom - it.top}" }
+                .map { "${sanitizeCell(it.text)}@${it.top}@${it.bottom - it.top}@${formatConfidence(it.confidence)}" }
                 .joinToString(" | ")
 
             val bank = sanitizeCell(file.parentFile?.name.orEmpty())
@@ -147,6 +156,11 @@ class ThaiOcrBenchmarkTest {
                     sanitizeCell(thaiMonthToken),
                     thaiLinesJoined,
                     mlkitLines,
+                    receiverChoice?.source?.name.orEmpty(),
+                    sanitizeCell(receiverDebug.thaiReceiverText.orEmpty()),
+                    formatConfidence(receiverDebug.thaiReceiverConf),
+                    sanitizeCell(receiverDebug.mlkitAlignedText.orEmpty()),
+                    formatConfidence(receiverDebug.mlkitAlignedConf),
                 ).joinToString("\t"),
             )
         }
@@ -214,6 +228,9 @@ class ThaiOcrBenchmarkTest {
 
     private fun sanitizeCell(value: String): String =
         value.replace('\t', ' ').replace('\r', ' ').replace('\n', ' ').trim()
+
+    private fun formatConfidence(value: Float?): String =
+        value?.let { String.format(Locale.US, "%.3f", it) }.orEmpty()
 
     companion object {
         private const val TAG = "SlipBench"
