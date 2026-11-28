@@ -161,6 +161,11 @@
 - อัปเดตไฟล์ APK บน Google Drive (File ID เดิม: `15PeaMUbgpmBKxHCqpaIj21fbDj0aUbN0`) ถ้าผู้ใช้ต้องการ
 - Push และ merge ทุก branch ที่พร้อมแล้วเข้า `origin/main` (เมื่อผู้ใช้ยืนยัน) และตรวจผล GitHub Actions (`.github/workflows/unit-tests.yml`) ให้ผ่านสีเขียว
 
+**สถานะ (28 พ.ย. 2026):**
+- ติดตั้ง release APK ลง Samsung A52 5G แล้ว (E1 ทดสอบกับสลิปจริง 142 ใบแล้ว; E2 ติดตั้งแล้ว รอทดสอบกับสลิปใหม่)
+- รวมทุก branch เฟส C–E เป็น **PR #17** แล้ว รอผล CI และรอผู้ใช้ยืนยันก่อน merge
+- ยังไม่ได้อัปเดต APK บน Google Drive (รอผู้ใช้ยืนยันก่อน)
+
 **เสร็จเมื่อ**
 - [ ] ผู้ใช้ทดสอบ E1 และ E2 บนมือถือจริง Samsung A52 5G ผ่าน
 - [ ] อัปเดต `CONCEPT.md` / `docs/ROADMAP.md` ให้ตรงสถานะล่าสุด
