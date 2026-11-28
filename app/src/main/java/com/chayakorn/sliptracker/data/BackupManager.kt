@@ -18,7 +18,7 @@ import java.util.zip.ZipOutputStream
  * (ผู้ใช้จะเลือกเก็บใน Google Drive เองก็ได้ ระบบเป็นคนส่ง ไม่ใช่แอป)
  *
  * ไฟล์สำรองเป็น .zip ภายในมี:
- *   slip-tracker-backup.txt  = บอกว่าเป็นไฟล์ของแอปนี้ และรูปแบบเวอร์ชันไหน
+ *   slip-tracker-backup.txt  = บอกว่าเป็นไฟล์ของแอปนี้, รูปแบบเวอร์ชันไหน และงบรายเดือน (C6.1)
  *   transactions.csv          = ทุกรายการ (BackupCodec)
  *   thumbnails/<ชื่อไฟล์>.jpg = รูปย่อของสลิป
  */
@@ -26,10 +26,23 @@ class BackupManager(
     context: Context,
     private val repository: TransactionRepository,
     private val thumbnails: ThumbnailStore,
+    private val settings: SettingsRepository? = null,
 ) {
     private val resolver = context.applicationContext.contentResolver
 
-    data class RestoreResult(val added: Int, val skipped: Int)
+    /** ผลของการกู้คืนงบรายเดือน (C6.1) */
+    enum class BudgetRestoreStatus {
+        NONE,           // ไฟล์สำรองไม่มีงบ (ไม่ได้ตั้ง หรือเป็นไฟล์รุ่นเก่า)
+        RESTORED,       // กู้คืนงบจากไฟล์ให้แล้ว (ในเครื่องยังไม่ได้ตั้ง)
+        KEPT_EXISTING,  // ในเครื่องมีงบอยู่แล้ว จึงคงงบเดิมไว้ไม่ทับ
+    }
+
+    data class RestoreResult(
+        val added: Int,
+        val skipped: Int,
+        val budgetStatus: BudgetRestoreStatus = BudgetRestoreStatus.NONE,
+        val restoredBudgetSatang: Long? = null,
+    )
 
     /** เขียน CSV สำหรับ Excel คืนจำนวนรายการ */
     suspend fun exportCsv(target: Uri): Int = withContext(Dispatchers.IO) {
@@ -42,9 +55,10 @@ class BackupManager(
     /** เขียนไฟล์สำรอง .zip คืนจำนวนรายการ */
     suspend fun backup(target: Uri): Int = withContext(Dispatchers.IO) {
         val all = repository.getAll()
+        val budget = settings?.getMonthlyBudget()
         ZipOutputStream(openOutput(target)).use { zip ->
             zip.putNextEntry(ZipEntry(MANIFEST))
-            zip.write("app=Slip Tracker\nformat=${BackupCodec.FORMAT_VERSION}\ncount=${all.size}\n".toByteArray())
+            zip.write(BackupCodec.encodeManifest(count = all.size, monthlyBudgetSatang = budget).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
 
             zip.putNextEntry(ZipEntry(TRANSACTIONS))
@@ -84,11 +98,10 @@ class BackupManager(
                 }
             }
         }
-        val format = manifest?.lineSequence()?.firstOrNull { it.startsWith("format=") }?.substringAfter("=")?.toIntOrNull()
         require(manifest != null && csv != null) { "ไม่ใช่ไฟล์สำรองของ Slip Tracker" }
-        require(format == BackupCodec.FORMAT_VERSION) { "ไฟล์สำรองรูปแบบ $format ยังไม่รองรับ" }
+        val parsedManifest = BackupCodec.decodeManifest(manifest)
 
-        val rows = BackupCodec.decodeBackup(csv!!)
+        val rows = BackupCodec.decodeBackup(csv)
 
         // เพิ่มรายการทีละตัว (slipKey ซ้ำ = ข้าม)
         val neededThumbnails = mutableSetOf<String>()
@@ -118,7 +131,20 @@ class BackupManager(
             }
         }
 
-        RestoreResult(added = added, skipped = rows.size - added)
+        // กู้คืนงบรายเดือนเฉพาะเมื่อในเครื่องยังไม่ได้ตั้ง (C6.1: แบบรวม ไม่ทับของเดิม)
+        val backupBudget = parsedManifest.monthlyBudgetSatang
+        val (budgetStatus, restoredBudget) = when {
+            backupBudget == null || settings == null -> BudgetRestoreStatus.NONE to null
+            settings.setMonthlyBudgetIfUnset(backupBudget) -> BudgetRestoreStatus.RESTORED to backupBudget
+            else -> BudgetRestoreStatus.KEPT_EXISTING to null
+        }
+
+        RestoreResult(
+            added = added,
+            skipped = rows.size - added,
+            budgetStatus = budgetStatus,
+            restoredBudgetSatang = restoredBudget,
+        )
     }
 
     private fun openOutput(uri: Uri) =

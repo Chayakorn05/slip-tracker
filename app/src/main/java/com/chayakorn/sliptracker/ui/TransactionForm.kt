@@ -29,13 +29,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.chayakorn.sliptracker.domain.AmountInput
+import com.chayakorn.sliptracker.domain.CategorySource
 import com.chayakorn.sliptracker.domain.DEFAULT_CATEGORIES
+import com.chayakorn.sliptracker.domain.ThaiDateFormat
 import com.chayakorn.sliptracker.domain.TimeSource
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 
 /**
  * ช่องกรอกของรายการ 1 รายการ: ยอดเงิน, วันเวลา, หมวด, หมายเหตุ
@@ -61,6 +62,9 @@ fun TransactionFormFields(
     onCategoryClick: (String) -> Unit,
     onNoteChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    receiver: String = "",
+    onReceiverChange: (String) -> Unit = {},
+    categorySource: CategorySource? = null,
 ) {
     // state ของ "ตัว UI" เอง (dialog เปิดอยู่ไหม) เก็บใน Composable ได้ ไม่ต้องย้ายไป ViewModel
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
@@ -96,10 +100,10 @@ fun TransactionFormFields(
         Text("วันเวลาโอน", style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { showDatePicker = true }) {
-                Text(dateTime.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")))
+                Text(ThaiDateFormat.date(dateTime.toLocalDate()))
             }
             OutlinedButton(onClick = { showTimePicker = true }) {
-                Text(dateTime.format(DateTimeFormatter.ofPattern("HH:mm")))
+                Text(ThaiDateFormat.time(dateTime.toLocalTime()))
             }
         }
         timeSource?.let { source ->
@@ -115,6 +119,15 @@ fun TransactionFormFields(
             )
         }
 
+        // ----- ผู้รับ / ร้านค้า (C3: อ่านจาก OCR ภาษาไทย แก้ได้) -----
+        OutlinedTextField(
+            value = receiver,
+            onValueChange = onReceiverChange,
+            label = { Text("ผู้รับ / ร้านค้า (ไม่บังคับ)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
         // ----- หมวด -----
         Text("หมวด", style = MaterialTheme.typography.titleSmall)
         // FlowRow = วางชิปเรียงแนวนอน ถ้าล้นจะขึ้นบรรทัดใหม่เอง (เหมือน WrapPanel ใน WPF)
@@ -126,6 +139,13 @@ fun TransactionFormFields(
                     label = { Text(item) },
                 )
             }
+        }
+        categorySource?.let { source ->
+            Text(
+                text = "ที่มา: ${source.label}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
 
         // ----- หมายเหตุ -----

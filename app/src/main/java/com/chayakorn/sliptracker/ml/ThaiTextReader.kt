@@ -1,0 +1,245 @@
+package com.chayakorn.sliptracker.ml
+
+import android.content.Context
+import android.content.res.AssetManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.net.Uri
+import com.chayakorn.sliptracker.domain.ImageSizing
+import com.chayakorn.sliptracker.domain.ModelFileCheck
+import com.chayakorn.sliptracker.domain.OtsuThreshold
+import com.googlecode.tesseract.android.TessBaseAPI
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+
+/**
+ * ตัวเลือกการเตรียมภาพและโหมดอ่านของ Tesseract (E2)
+ * ค่าเริ่มต้นเปิด grayscale + Otsu binarize (ย่อไม่เกิน 1280px, PSM_AUTO) จากผล benchmark 142 สลิปจริง
+ */
+data class ThaiOcrOptions(
+    val maxSidePx: Int = 1280,
+    val grayscale: Boolean = true,
+    val contrast: Float = 1f, // 1f = ไม่ปรับ contrast
+    val binarize: Boolean = true,
+    val pageSegMode: Int = TessBaseAPI.PageSegMode.PSM_AUTO,
+)
+
+/**
+ * ตัวห่อ Tesseract4Android สำหรับอ่านข้อความภาษาไทยจากรูปสลิปแบบออฟไลน์ในเครื่อง (C3, E2)
+ *
+ * ใช้ "เสริม" ML Kit (TextReader) ไม่ใช่แทน:
+ * - ML Kit อ่านตัวเลข (ยอดเงิน, วันที่, เวลา) แม่นและเร็ว แต่อ่านภาษาไทยไม่ได้
+ * - Tesseract อ่านภาษาไทยได้ เพื่อดึง "ชื่อเดือนไทย" (ไม่ต้องเดาเดือน) และ "ชื่อผู้รับ"
+ *
+ * รายละเอียดสำคัญ:
+ * - Tesseract (โค้ด C++) อ่านไฟล์โมเดลจากระบบไฟล์จริง ไม่รับ InputStream จาก assets
+ *   จึงต้องคัดลอก `assets/tessdata/tha.traineddata` ไปเก็บใน `filesDir/tesseract/tessdata/`
+ *   โดยเช็กขนาดไฟล์เทียบกับ assets เพื่อเขียนทับอัตโนมัติเมื่ออัปเดตโมเดล (cache-busting)
+ * - `TessBaseAPI` ไม่ thread-safe จึงล็อกด้วย [Mutex] ให้ทำงานทีละรูป
+ */
+object ThaiTextReader {
+
+    private const val TESS_ROOT_DIR = "tesseract"
+    private const val TESSDATA_DIR = "tessdata"
+    private const val LANG = "tha"
+    private const val MODEL_FILE = "$LANG.traineddata"
+
+    private val mutex = Mutex()
+    private var api: TessBaseAPI? = null
+
+    /** อ่านข้อความภาษาไทยเป็นบรรทัด (ข้ามบรรทัดว่าง) ทำงานบน Dispatchers.IO */
+    suspend fun read(
+        context: Context,
+        uri: Uri,
+        options: ThaiOcrOptions = ThaiOcrOptions(),
+    ): List<String> = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        val bitmap = decodeAndPreprocess(appContext, uri, options) ?: return@withContext emptyList()
+        try {
+            mutex.withLock {
+                val tess = getOrCreateApi(appContext)
+                // ตั้งค่า PSM ทุกครั้งเผื่อผู้เรียกเปลี่ยนโหมดระหว่างรัน benchmark บน instance เดิม
+                tess.pageSegMode = options.pageSegMode
+                tess.setImage(bitmap)
+                val raw = tess.utF8Text.orEmpty()
+                tess.clear()
+                raw.lineSequence()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .toList()
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun getOrCreateApi(appContext: Context): TessBaseAPI {
+        api?.let { return it }
+
+        val dataRoot = ensureTrainedData(appContext)
+        val created = TessBaseAPI()
+        val ok = created.init(dataRoot.absolutePath, LANG)
+        if (!ok) {
+            created.recycle()
+            throw IllegalStateException("เริ่มต้น Tesseract ภาษาไทยไม่สำเร็จ")
+        }
+        created.pageSegMode = TessBaseAPI.PageSegMode.PSM_AUTO
+        api = created
+        return created
+    }
+
+    /**
+     * คัดลอก tha.traineddata จาก assets ลง filesDir เมื่อยังไม่มีไฟล์หรือขนาดไม่ตรงกับ assets
+     * เขียนลงไฟล์ชั่วคราวก่อนแล้วค่อยเปลี่ยนชื่อ เพื่อไม่ให้เหลือไฟล์ครึ่งเดียวหากแอปดับกลางทาง
+     */
+    private fun ensureTrainedData(appContext: Context): File {
+        val rootDir = File(appContext.filesDir, TESS_ROOT_DIR)
+        val tessDataDir = File(rootDir, TESSDATA_DIR).apply { mkdirs() }
+        val target = File(tessDataDir, MODEL_FILE)
+        val assetPath = "$TESSDATA_DIR/$MODEL_FILE"
+        val expectedSize = assetSize(appContext.assets, assetPath)
+        val existingSize = if (target.exists()) target.length() else null
+        if (!ModelFileCheck.needsCopy(existingSize, expectedSize)) return rootDir
+
+        val temp = File(tessDataDir, "$MODEL_FILE.tmp")
+        if (temp.exists()) temp.delete()
+        appContext.assets.open(assetPath).use { input ->
+            temp.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (!temp.renameTo(target)) {
+            temp.copyTo(target, overwrite = true)
+            temp.delete()
+        }
+        return rootDir
+    }
+
+    /** อ่านขนาดไฟล์ใน assets ด้วย openFd (เร็วกว่า) และ fallback ไปนับไบต์จาก stream หากไฟล์ถูกบีบอัด */
+    private fun assetSize(assets: AssetManager, assetPath: String): Long {
+        val fdLength = try {
+            assets.openFd(assetPath).use { it.length }
+        } catch (_: IOException) {
+            -1L
+        }
+        if (fdLength >= 0L) return fdLength
+
+        return assets.open(assetPath).use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+            }
+            total
+        }
+    }
+
+    private fun decodeAndPreprocess(appContext: Context, uri: Uri, options: ThaiOcrOptions): Bitmap? {
+        var current = decodeForOcr(appContext, uri, options.maxSidePx) ?: return null
+        if (options.grayscale || options.contrast != 1f) {
+            val adjusted = applyColorAdjustments(current, options.grayscale, options.contrast)
+            current.recycle()
+            current = adjusted
+        }
+        if (options.binarize) {
+            val binarized = binarizeOtsu(current)
+            current.recycle()
+            current = binarized
+        }
+        return current
+    }
+
+    /** ถอดรหัสรูปแบบย่อขนาดและบังคับเป็น ARGB_8888 ตามที่ TessBaseAPI ต้องการ */
+    private fun decodeForOcr(appContext: Context, uri: Uri, maxSidePx: Int): Bitmap? {
+        val resolver = appContext.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        val decodeOptions = BitmapFactory.Options().apply {
+            inSampleSize = ImageSizing.inSampleSize(bounds.outWidth, bounds.outHeight, maxSidePx)
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val sampled = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOptions) }
+            ?: return null
+
+        val (w, h) = ImageSizing.targetSize(sampled.width, sampled.height, maxSidePx)
+        val scaled = if (w == sampled.width && h == sampled.height) {
+            sampled
+        } else {
+            Bitmap.createScaledBitmap(sampled, w, h, true).also { sampled.recycle() }
+        }
+
+        return if (scaled.config == Bitmap.Config.ARGB_8888) {
+            scaled
+        } else {
+            scaled.copy(Bitmap.Config.ARGB_8888, false).also { scaled.recycle() }
+        }
+    }
+
+    private fun applyColorAdjustments(src: Bitmap, grayscale: Boolean, contrast: Float): Bitmap {
+        val matrix = ColorMatrix()
+        if (grayscale) {
+            matrix.setSaturation(0f)
+        }
+        if (contrast != 1f) {
+            // ขยายความต่างความสว่างรอบจุดกึ่งกลาง 128: out = contrast * in + 128 * (1 - contrast)
+            val translate = 128f * (1f - contrast)
+            val contrastMatrix = ColorMatrix(
+                floatArrayOf(
+                    contrast, 0f, 0f, 0f, translate,
+                    0f, contrast, 0f, 0f, translate,
+                    0f, 0f, contrast, 0f, translate,
+                    0f, 0f, 0f, 1f, 0f,
+                ),
+            )
+            matrix.postConcat(contrastMatrix)
+        }
+
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(matrix)
+        }
+        canvas.drawBitmap(src, 0f, 0f, paint)
+        return out
+    }
+
+    private fun binarizeOtsu(src: Bitmap): Bitmap {
+        val width = src.width
+        val height = src.height
+        val pixels = IntArray(width * height)
+        src.getPixels(pixels, 0, width, 0, 0, width, height)
+
+        val histogram = IntArray(256)
+        val grays = IntArray(pixels.size)
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            // คำนวณความสว่างตามน้ำหนักสีของตา (ITU-R BT.601) เผื่อกรณีเปิด binarize โดยไม่ได้เปิด grayscale ก่อน
+            val r = (c ushr 16) and 0xFF
+            val g = (c ushr 8) and 0xFF
+            val b = c and 0xFF
+            val gray = ((299 * r + 587 * g + 114 * b) / 1000).coerceIn(0, 255)
+            grays[i] = gray
+            histogram[gray]++
+        }
+
+        val threshold = OtsuThreshold.compute(histogram)
+        for (i in pixels.indices) {
+            pixels[i] = if (grays[i] > threshold) Color.WHITE else Color.BLACK
+        }
+
+        val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        out.setPixels(pixels, 0, width, 0, 0, width, height)
+        return out
+    }
+}

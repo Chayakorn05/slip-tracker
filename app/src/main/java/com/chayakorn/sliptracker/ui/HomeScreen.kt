@@ -1,5 +1,12 @@
 package com.chayakorn.sliptracker.ui
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,34 +17,40 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.BudgetStatus
+import com.chayakorn.sliptracker.domain.ThaiDateFormat
 import com.chayakorn.sliptracker.ui.theme.SlipTrackerTheme
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-
-private val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
 /**
  * หน้าแรก (ส่วนที่เชื่อมกับ ViewModel)
@@ -48,28 +61,110 @@ private val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/
 fun HomeScreen(
     message: String?,
     onAddSlipClick: () -> Unit,
+    onReviewNoAmountSlips: (List<Uri>) -> Unit,
+    onUncategorizedClick: () -> Unit,
     onMonthClick: () -> Unit,
     onDataClick: () -> Unit,
     onTransactionClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: HomeViewModel = viewModel(),
+    viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val today by viewModel.todayState.collectAsStateWithLifecycle()
     val budget by viewModel.monthBudget.collectAsStateWithLifecycle()
+    val scanState by viewModel.scanState.collectAsStateWithLifecycle()
+    val uncategorizedCount by viewModel.uncategorizedCount.collectAsStateWithLifecycle()
+    val pendingReviewUris by viewModel.pendingReviewUris.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var showPermissionDialog by rememberSaveable { mutableStateOf(false) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted || hasAlbumReadPermission(context)) {
+            viewModel.scanBankAlbums()
+        } else {
+            viewModel.onAlbumPermissionDenied()
+        }
+    }
+
     HomeContent(
         today = today,
         budget = budget,
-        message = message,
-        onAddSlipClick = onAddSlipClick,
+        message = scanState.statusMessage ?: message,
+        onAddSlipClick = {
+            viewModel.clearScanMessage()
+            onAddSlipClick()
+        },
         onMonthClick = onMonthClick,
         onDataClick = onDataClick,
         onTransactionClick = onTransactionClick,
         modifier = modifier,
+        isScanningAlbums = scanState.isScanning,
+        onScanAlbumsClick = {
+            if (hasAlbumReadPermission(context)) {
+                viewModel.scanBankAlbums()
+            } else {
+                showPermissionDialog = true
+            }
+        },
+        scanProgress = scanState.progress,
+        pendingReviewCount = pendingReviewUris.size,
+        onPendingReviewClick = { viewModel.openPendingReview(onReviewNoAmountSlips) },
+        uncategorizedCount = uncategorizedCount,
+        onUncategorizedClick = {
+            viewModel.clearScanMessage()
+            onUncategorizedClick()
+        },
     )
+
+    if (showPermissionDialog) {
+        AlertDialog(
+            onDismissRequest = { showPermissionDialog = false },
+            title = { Text("ขอสิทธิ์อ่านรูปในอัลบั้มสลิป") },
+            text = {
+                Text(
+                    "แอปจะค้นหาเฉพาะรูปในโฟลเดอร์สลิปของแอปธนาคาร (เช่น K PLUS, Krungthai NEXT, MAKE by KBank, PaoTang, TrueMoney) " +
+                        "และข้ามใบที่บันทึกแล้วให้อัตโนมัติ\n\n" +
+                        "แอปนี้ไม่มีสิทธิ์ใช้อินเทอร์เน็ต จึงไม่สามารถส่งรูปออกไปนอกเครื่องได้ " +
+                        "หากไม่อนุญาตยังใช้ปุ่ม \"เพิ่มสลิป\" เลือกเองได้ตามเดิม",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showPermissionDialog = false
+                    permissionLauncher.launch(albumReadPermission())
+                }) { Text("อนุญาต") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPermissionDialog = false }) { Text("ยกเลิก") }
+            },
+        )
+    }
+}
+
+private fun albumReadPermission(): String =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_IMAGES
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+private fun hasAlbumReadPermission(context: Context): Boolean {
+    if (ContextCompat.checkSelfPermission(context, albumReadPermission()) == PackageManager.PERMISSION_GRANTED) {
+        return true
+    }
+    // Android 14+ รองรับสิทธิ์แบบเลือกเฉพาะบางรูป (READ_MEDIA_VISUAL_USER_SELECTED)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+    return false
 }
 
 /**
- * หน้าแรก (ส่วนวาดล้วน): ยอดรวมวันนี้ + ปุ่ม + รายการวันนี้
+ * หน้าแรก (ส่วนวาดล้วน): ยอดรวมวันนี้ + ปุ่ม + ชิปรอเลือกหมวด + รายการวันนี้
  *
  * @param today null = กำลังโหลด
  * @param budget งบของเดือนนี้ null = ยังไม่ได้ตั้งงบ (ไม่แสดงการ์ดงบ)
@@ -84,6 +179,13 @@ fun HomeContent(
     onDataClick: () -> Unit,
     onTransactionClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    isScanningAlbums: Boolean = false,
+    onScanAlbumsClick: () -> Unit = {},
+    scanProgress: Pair<Int, Int>? = null,
+    pendingReviewCount: Int = 0,
+    onPendingReviewClick: () -> Unit = {},
+    uncategorizedCount: Int = 0,
+    onUncategorizedClick: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -109,10 +211,46 @@ fun HomeContent(
             Button(onClick = onAddSlipClick, modifier = Modifier.weight(1f)) { Text("เพิ่มสลิป") }
             OutlinedButton(onClick = onMonthClick, modifier = Modifier.weight(1f)) { Text("สรุปเดือน") }
         }
+        OutlinedButton(
+            onClick = onScanAlbumsClick,
+            enabled = !isScanningAlbums,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                when {
+                    !isScanningAlbums -> "หาสลิปในอัลบั้ม"
+                    scanProgress != null -> "กำลังอ่านและบันทึก ${scanProgress.first}/${scanProgress.second}…"
+                    else -> "กำลังค้นหาสลิปในอัลบั้ม..."
+                },
+            )
+        }
+        if (scanProgress != null && scanProgress.second > 0) {
+            LinearProgressIndicator(
+                progress = { scanProgress.first.toFloat() / scanProgress.second.toFloat() },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         TextButton(onClick = onDataClick) { Text("สำรอง / ส่งออกข้อมูล") }
+
+        if (uncategorizedCount > 0) {
+            AssistChip(
+                onClick = onUncategorizedClick,
+                label = { Text("รอเลือกหมวด ($uncategorizedCount)") },
+            )
+        }
 
         if (message != null) {
             Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        }
+
+        if (pendingReviewCount > 0) {
+            OutlinedButton(
+                onClick = onPendingReviewClick,
+                enabled = !isScanningAlbums,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("อ่านยอดไม่ได้ ($pendingReviewCount) — ตรวจเอง")
+            }
         }
 
         Text("รายการวันนี้", style = MaterialTheme.typography.titleMedium)
@@ -145,7 +283,7 @@ private fun TodayTotalCard(today: TodayUiState?) {
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = "ใช้ไปวันนี้" + (today?.let { " (${it.date.format(DATE_FORMAT)})" } ?: ""),
+                text = "ใช้ไปวันนี้" + (today?.let { " (${ThaiDateFormat.date(it.date)})" } ?: ""),
                 style = MaterialTheme.typography.titleSmall,
             )
             Text(
@@ -169,10 +307,6 @@ private fun TodayTotalCard(today: TodayUiState?) {
 
 /**
  * รายการแบบ LazyColumn
- *
- * Column ธรรมดาสร้าง UI ของทุกแถวทันที ถ้ามี 1,000 แถวก็สร้าง 1,000 แถว
- * LazyColumn สร้างเฉพาะแถวที่มองเห็นบนจอ เลื่อนไปค่อยสร้างเพิ่ม (เหมือน VirtualizingStackPanel ใน WPF)
- * ข้อห้าม: ห้ามวาง LazyColumn ใน Column ที่ใช้ verticalScroll เพราะความสูงจะไม่จำกัด แอปจะ crash
  */
 @Composable
 private fun TransactionList(
@@ -184,7 +318,6 @@ private fun TransactionList(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(bottom = 16.dp),
     ) {
-        // key = บอก Compose ว่าแถวไหนคือรายการไหน (ใช้ id) เวลารายการเพิ่ม/ลบ จะได้ไม่วาดใหม่ทั้งหมด
         items(items, key = { it.id }) { tx ->
             TransactionRow(tx, onClick = { onTransactionClick(tx.id) })
             HorizontalDivider()
@@ -214,6 +347,7 @@ private fun HomeContentPreview() {
             onMonthClick = {},
             onDataClick = {},
             onTransactionClick = {},
+            uncategorizedCount = 3,
         )
     }
 }

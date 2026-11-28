@@ -5,8 +5,9 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)  // ทำให้ module นี้ build เป็นแอป Android (.apk)
     alias(libs.plugins.kotlin.compose)       // Compose compiler: แปลง @Composable ให้ทำงานได้
-    alias(libs.plugins.ksp)                  // KSP: อ่าน annotation ของ Room (@Entity, @Dao) แล้วสร้างโค้ด SQL ให้
+    alias(libs.plugins.ksp)                  // KSP: อ่าน annotation ของ Room และ Hilt แล้วสร้างโค้ดให้ตอน compile
     alias(libs.plugins.room)                 // Room Gradle plugin: จัดการไฟล์ schema สำหรับ migration
+    alias(libs.plugins.hilt.android)         // Hilt: สร้างโค้ด dependency injection (D1)
     // หมายเหตุ: AGP 9 มี Kotlin ในตัวแล้ว จึงไม่ต้องใส่ plugin org.jetbrains.kotlin.android
 }
 
@@ -88,6 +89,12 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // เก็บไฟล์โมเดล Tesseract (.traineddata) แบบไม่บีบอัดใน APK
+    // เพื่อให้ assets.openFd(...) อ่านขนาดไฟล์จริงได้ทันทีสำหรับเช็ก cache-busting (E2)
+    androidResources {
+        noCompress += "traineddata"
+    }
 }
 
 // Room จะเขียนโครงสร้างตารางของแต่ละเวอร์ชันเป็นไฟล์ JSON ไว้ที่ app/schemas/
@@ -118,6 +125,8 @@ dependencies {
     implementation(libs.mlkit.barcode.scanning)
     // ML Kit Text Recognition: OCR อ่านตัวอักษรละตินและตัวเลขจากรูป (ภาษาไทยอ่านไม่ได้)
     implementation(libs.mlkit.text.recognition)
+    // Tesseract4Android: OCR ภาษาไทยแบบออฟไลน์ เสริม ML Kit เพื่ออ่านชื่อเดือนไทยและชื่อผู้รับ (C3)
+    implementation(libs.tesseract4android)
     // ExifInterface ของ AndroidX: อ่าน EXIF จาก InputStream ได้ (ใช้กับ Uri ของ Photo Picker)
     implementation(libs.androidx.exifinterface)
     // ทำให้เขียน task.await() แทน callback addOnSuccessListener { } ได้
@@ -131,8 +140,14 @@ dependencies {
     // DataStore: เก็บค่าตั้งค่าของผู้ใช้ (งบรายเดือน C6) แทน SharedPreferences
     implementation(libs.androidx.datastore.preferences)
 
-    // ใช้เฉพาะตอน debug: ทำให้ @Preview แสดงใน Android Studio ได้
+    // Hilt: dependency injection สร้างและส่งต่อ Database/Repository ให้ ViewModel อัตโนมัติ (D1)
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
+    implementation(libs.androidx.hilt.navigation.compose)  // hiltViewModel() ใน Compose Navigation
+
+    // ใช้เฉพาะตอน debug: ทำให้ @Preview แสดงใน Android Studio และให้ Compose UI test เปิด Activity ได้
     debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     // ใช้เฉพาะตอนรัน unit test (โฟลเดอร์ src/test) ไม่ถูกใส่ในแอปจริง
     testImplementation(libs.junit)
@@ -142,6 +157,8 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.room.testing)  // MigrationTestHelper: ทดสอบ migration
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)  // Compose UI test (D2)
 
     // constraints = ไม่ได้เพิ่ม library ใหม่ แค่บอกว่า "ถ้ามี library นี้ ต้องใช้เวอร์ชันอย่างน้อยเท่านี้"
     // ปัญหา: แอปได้ kotlinx-serialization-core 1.7.3 มาจาก Navigation และ AGP บังคับให้ test ใช้เวอร์ชันเดียวกับแอป

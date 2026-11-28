@@ -13,12 +13,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.chayakorn.sliptracker.ui.AppNavHost
 import com.chayakorn.sliptracker.ui.theme.SlipTrackerTheme
+import dagger.hilt.android.AndroidEntryPoint
 
 /**
  * Activity = "หน้าต่าง" หนึ่งหน้าของแอป ระบบจะเรียก onCreate() ตอนเปิดแอป
  *
+ * @AndroidEntryPoint (D1) = ให้ Hilt สร้างและฉีด ViewModel ให้หน้าจอใน Activity นี้ได้
  * Activity ทำหน้าที่แค่ "ที่วาง" หน้าจอ ส่วนการสลับหน้าอยู่ใน ui/AppNavHost.kt (ขั้นที่ 9)
  */
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

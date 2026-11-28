@@ -2,6 +2,8 @@ package com.chayakorn.sliptracker.data
 
 import androidx.room.Room
 import com.chayakorn.sliptracker.domain.OWN_TRANSFER
+import com.chayakorn.sliptracker.domain.ReceiverCategory
+import com.chayakorn.sliptracker.domain.UNCATEGORIZED
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.flow.first
@@ -185,5 +187,41 @@ class TransactionDaoTest {
             ),
             dao.observeCategoryTotals(start, end).first(),
         )
+    }
+
+    /** ประวัติผู้รับ → หมวด (C4): ใหม่สุดอยู่บน ข้ามรายการที่ไม่มีผู้รับหรือหมวดเป็น "ไม่ระบุ" */
+    @Test
+    fun receiverCategoryHistoryReturnsNewestCategorizedEntriesFirst() = runBlocking<Unit> {
+        dao.insert(tx("qr:1", 4500L, 1_000).copy(receiver = "ร้านป้าแดง", category = "อาหาร", createdAt = 100))
+        dao.insert(tx("qr:2", 6000L, 2_000).copy(receiver = "ร้านป้าแดง", category = "เดินทาง", createdAt = 300))
+        dao.insert(tx("qr:3", 5000L, 3_000).copy(receiver = "ร้านไม่ระบุ", category = UNCATEGORIZED, createdAt = 400))
+        dao.insert(tx("qr:4", 5000L, 4_000).copy(receiver = null, category = "อาหาร", createdAt = 500))
+        dao.insert(tx("qr:5", 5000L, 5_000).copy(receiver = "   ", category = "อาหาร", createdAt = 600))
+
+        assertEquals(
+            listOf(
+                ReceiverCategory("ร้านป้าแดง", "เดินทาง"),
+                ReceiverCategory("ร้านป้าแดง", "อาหาร"),
+            ),
+            repository.receiverCategoryHistory(),
+        )
+    }
+
+    /** รายการรอเลือกหมวด (E1): นับเฉพาะ "ไม่ระบุ" และเรียงจากใหม่สุดไปเก่าสุด */
+    @Test
+    fun uncategorizedCountAndList_observeNewestFirstAndUpdateOnCategorize() = runBlocking<Unit> {
+        val idOld = dao.insert(tx("qr:u1", 4500L, 1_000).copy(category = UNCATEGORIZED))
+        val idNew = dao.insert(tx("qr:u2", 6000L, 3_000).copy(category = UNCATEGORIZED))
+        dao.insert(tx("qr:cat", 8000L, 4_000).copy(category = "อาหาร"))
+
+        assertEquals(2, repository.observeUncategorizedCount().first())
+        assertEquals(listOf("qr:u2", "qr:u1"), repository.observeUncategorized().first().map { it.slipKey })
+
+        // เลือกหมวดให้รายการแรก → จำนวนลดลงและหายจากรายการรอเลือกหมวดทันที
+        val target = dao.findById(idNew)!!
+        assertTrue(repository.update(target.copy(category = "เดินทาง")))
+
+        assertEquals(1, repository.observeUncategorizedCount().first())
+        assertEquals(listOf(idOld), repository.observeUncategorized().first().map { it.id })
     }
 }

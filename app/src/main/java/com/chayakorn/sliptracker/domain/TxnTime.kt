@@ -76,7 +76,7 @@ object TxnTimeResolver {
      * - 2 หลัก: 60 ขึ้นไปถือเป็น พ.ศ. (69 → 2569 → 2026), ต่ำกว่า 60 ถือเป็น ค.ศ. (26 → 2026)
      *   (ข้อสันนิษฐาน: ใช้ได้ถึงปี ค.ศ. 2059 / พ.ศ. 2560 ขึ้นไป)
      */
-    private fun toGregorianYear(raw: String): Int {
+    internal fun toGregorianYear(raw: String): Int {
         val n = raw.toInt()
         return when {
             raw.length == 4 && n > 2400 -> n - 543
@@ -134,21 +134,40 @@ object TxnTimeResolver {
     /**
      * รวมทุกแหล่งแล้วเลือกเวลาโอนที่ดีที่สุด
      *
-     * @param lines บรรทัด OCR ของสลิป
+     * @param lines บรรทัด OCR ละติน (ML Kit) ของสลิป
      * @param imageTime เวลาที่ได้จากไฟล์รูป (null = ไม่มี)
      * @param now เวลาปัจจุบัน (รับเป็น parameter แทนการเรียก LocalDateTime.now() ข้างใน
      *            เพื่อให้ unit test กำหนดเวลาเองได้ ผลลัพธ์จะได้ไม่เปลี่ยนไปตามวันที่รัน test)
+     * @param thaiLines บรรทัด OCR ภาษาไทย (Tesseract, C3) ใช้หาชื่อเดือนไทยแทนการเดา
      */
-    fun resolve(lines: List<OcrLine>, imageTime: ImageTime?, now: LocalDateTime): ResolvedTime {
+    fun resolve(
+        lines: List<OcrLine>,
+        imageTime: ImageTime?,
+        now: LocalDateTime,
+        thaiLines: List<String> = emptyList(),
+    ): ResolvedTime {
         val slipDate = findSlipDate(lines)
         if (slipDate != null) {
             if (slipDate.month != null) {
                 slipDate.toDateTime(slipDate.month)?.let { return ResolvedTime(it, TimeSource.SLIP_TEXT) }
             } else {
-                // ใช้เวลาของรูปเป็นตัวอ้างอิง ถ้าไม่มีก็ใช้เวลาปัจจุบัน
+                // C3: ถ้า Tesseract อ่านชื่อเดือนไทยบนสลิปได้ ไม่ต้องเดาเดือนจากเวลาไฟล์
+                ThaiSlipParser.findThaiMonth(thaiLines)?.let { thaiMonth ->
+                    slipDate.toDateTime(thaiMonth)?.let { return ResolvedTime(it, TimeSource.SLIP_TEXT) }
+                }
+                // ถ้าไม่มีเดือนไทย ค่อยเดาเดือนจากเวลาของรูป (หรือเวลาปัจจุบัน)
                 val reference = imageTime?.dateTime ?: now
                 guessMonth(slipDate, reference)?.let {
                     return ResolvedTime(it, TimeSource.SLIP_TEXT_MONTH_GUESSED)
+                }
+            }
+        }
+
+        // กรณี ML Kit หาวันที่ไม่เจอเลย ลองอ่านวันเวลาเต็มจาก OCR ภาษาไทยโดยตรง
+        if (thaiLines.isNotEmpty()) {
+            ThaiSlipParser.findThaiSlipDate(thaiLines)?.let { thaiDate ->
+                thaiDate.month?.let { m ->
+                    thaiDate.toDateTime(m)?.let { return ResolvedTime(it, TimeSource.SLIP_TEXT) }
                 }
             }
         }

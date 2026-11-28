@@ -6,9 +6,13 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.chayakorn.sliptracker.domain.CategorySuggester
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
@@ -38,6 +42,9 @@ class SettingsRepository(context: Context) {
         .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
         .map { prefs -> prefs[KEY_MONTHLY_BUDGET]?.takeIf { it > 0 } }
 
+    /** อ่านงบปัจจุบัน 1 ครั้ง (null = ยังไม่ได้ตั้ง) */
+    suspend fun getMonthlyBudget(): Long? = monthlyBudgetSatang.first()
+
     /** ตั้งงบ (null หรือ ≤ 0 = ลบงบ) */
     suspend fun setMonthlyBudget(satang: Long?) {
         dataStore.edit { prefs ->
@@ -46,7 +53,91 @@ class SettingsRepository(context: Context) {
         }
     }
 
+    /**
+     * ตั้งงบเฉพาะเมื่อในเครื่องยังไม่ได้ตั้งไว้ (C6.1: ใช้ตอนกู้คืนแบบ "รวม" ไม่ทับงบเดิม)
+     * ตรวจและเขียนภายใน dataStore.edit ก้อนเดียวเพื่อกันค่าชนกัน คืน true ถ้าตั้งให้ใหม่จริง
+     */
+    suspend fun setMonthlyBudgetIfUnset(satang: Long): Boolean {
+        if (satang <= 0) return false
+        var applied = false
+        dataStore.edit { prefs ->
+            val current = prefs[KEY_MONTHLY_BUDGET]?.takeIf { it > 0 }
+            if (current == null) {
+                prefs[KEY_MONTHLY_BUDGET] = satang
+                applied = true
+            }
+        }
+        return applied
+    }
+
+    /**
+     * รายชื่อบัญชีของตัวเอง (C4: ใช้เลือกหมวด "โอนเข้าบัญชีตัวเอง" ให้อัตโนมัติ)
+     * เก็บเป็นข้อความคั่นด้วยขึ้นบรรทัดใหม่ใน DataStore (รักษาลำดับที่ผู้ใช้กรอก)
+     */
+    val ownAccountNames: Flow<List<String>> = dataStore.data
+        .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+        .map { prefs -> CategorySuggester.parseOwnAccountNames(prefs[KEY_OWN_ACCOUNT_NAMES].orEmpty()) }
+
+    /** อ่านรายชื่อบัญชีของตัวเอง 1 ครั้ง */
+    suspend fun getOwnAccountNames(): List<String> = ownAccountNames.first()
+
+    /** บันทึกรายชื่อบัญชีของตัวเอง (list ว่าง = ล้างค่า) */
+    suspend fun setOwnAccountNames(names: List<String>) {
+        val cleaned = CategorySuggester.parseOwnAccountNames(names.joinToString("\n"))
+        dataStore.edit { prefs ->
+            if (cleaned.isEmpty()) prefs.remove(KEY_OWN_ACCOUNT_NAMES)
+            else prefs[KEY_OWN_ACCOUNT_NAMES] = cleaned.joinToString("\n")
+        }
+    }
+
+    /** เวลาที่สแกนอัลบั้มสลิปล่าสุด (C5) หน่วย epoch millis, null = ยังไม่เคยสแกน */
+    val lastAlbumScanMillis: Flow<Long?> = dataStore.data
+        .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+        .map { prefs -> prefs[KEY_LAST_ALBUM_SCAN]?.takeIf { it > 0 } }
+
+    suspend fun getLastAlbumScanMillis(): Long? = lastAlbumScanMillis.first()
+
+    suspend fun setLastAlbumScanMillis(millis: Long?) {
+        dataStore.edit { prefs ->
+            if (millis == null || millis <= 0) prefs.remove(KEY_LAST_ALBUM_SCAN)
+            else prefs[KEY_LAST_ALBUM_SCAN] = millis
+        }
+    }
+
+    /**
+     * รายการ Uri ของสลิปที่อ่านยอดไม่ได้หรือนำเข้าไม่สำเร็จ รอผู้ใช้ตรวจเอง (E1)
+     * เก็บใน DataStore เพื่อไม่ให้หายเมื่อปิดแอปหรือล้างข้อความสรุป
+     */
+    val pendingReviewUris: Flow<Set<String>> = dataStore.data
+        .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+        .map { prefs -> prefs[KEY_PENDING_REVIEW_URIS].orEmpty() }
+
+    suspend fun addPendingReviewUris(uris: Collection<String>) {
+        val cleaned = uris.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleaned.isEmpty()) return
+        dataStore.edit { prefs ->
+            prefs[KEY_PENDING_REVIEW_URIS] = prefs[KEY_PENDING_REVIEW_URIS].orEmpty() + cleaned
+        }
+    }
+
+    suspend fun removePendingReviewUris(uris: Collection<String>) {
+        val toRemove = uris.toSet()
+        if (toRemove.isEmpty()) return
+        dataStore.edit { prefs ->
+            val updated = prefs[KEY_PENDING_REVIEW_URIS].orEmpty() - toRemove
+            if (updated.isEmpty()) prefs.remove(KEY_PENDING_REVIEW_URIS)
+            else prefs[KEY_PENDING_REVIEW_URIS] = updated
+        }
+    }
+
+    suspend fun clearPendingReviewUris() {
+        dataStore.edit { prefs -> prefs.remove(KEY_PENDING_REVIEW_URIS) }
+    }
+
     private companion object {
         val KEY_MONTHLY_BUDGET = longPreferencesKey("monthly_budget_satang")
+        val KEY_OWN_ACCOUNT_NAMES = stringPreferencesKey("own_account_names")
+        val KEY_LAST_ALBUM_SCAN = longPreferencesKey("last_album_scan_millis")
+        val KEY_PENDING_REVIEW_URIS = stringSetPreferencesKey("pending_review_uris")
     }
 }

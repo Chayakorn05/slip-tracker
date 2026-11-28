@@ -1,8 +1,8 @@
 # Slip Tracker (Android): เอกสารคอนเซ็ปต์
 
 > เอกสารส่งต่องานให้ Claude Code
-> อัปเดตล่าสุด: 21 พ.ย. 2026
-> สถานะ: **MVP v1 ครบขั้น 0–10** (merge เข้า `main` แล้ว) ทดสอบบน Android Emulator และ **มือถือจริง** (Samsung Galaxy A52 5G, Android 14) แล้ว
+> อัปเดตล่าสุด: 28 พ.ย. 2026
+> สถานะ: **เฟส A–E1/E2 เสร็จแล้ว**, กำลังทำ **E3** (PR #17 รวมงานเฟส C–E รอ merge ขึ้น `main`) — รายละเอียดอยู่ใน [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ---
 
@@ -16,12 +16,20 @@
 - **ไม่ต้องตรวจว่าสลิปจริงหรือปลอม** เพราะเป็นสลิปที่ผู้ใช้โอนเอง
 
 ```
-คลังรูป ─► เลือกสลิป (หลายใบได้) ─► อ่าน QR + hash ไฟล์ (กันซ้ำ) ─► OCR ─► หายอดเงิน ─┐
-                                                                     └─► หาเวลาโอน ─┤
-                                                                                    ▼
-                                    สรุปวันนี้ / สรุปเดือน ◄─ Room DB ◄─ หน้ายืนยัน/แก้ไข (ทีละใบ)
+คลังรูป ─► Photo Picker หรือ "หาสลิปในอัลบั้ม" ─► อ่าน QR + hash ไฟล์ (กันซ้ำ)
+                                                    │
+                                                    ▼
+           OCR: ML Kit (ตัวเลข/ยอดเงิน/เวลา) + Tesseract ไทย (เดือนไทย/ชื่อผู้รับ)
+                                                    │
+                  ┌─────────────────────────────────┴──────────────────────────────────┐
+                  ▼                                                                    ▼
+   สแกนอัลบั้ม / "บันทึกที่เหลือทั้งหมด"                                         หน้ายืนยัน (ทีละใบ)
+   (อ่านยอดได้ → บันทึกอัตโนมัติ / อ่านไม่ได้ → เก็บไว้ให้ตรวจเอง)                               │
+                  └─────────────────────────────────┬──────────────────────────────────┘
+                                                    ▼
+                               Room DB ─► สรุปวันนี้ / รอเลือกหมวด / สรุปเดือน
 
-เวลาโอน = วันเวลาบนสลิป (OCR) → EXIF ของรูป → เวลาของไฟล์ → เวลาปัจจุบัน
+เวลาโอน = วันเวลาบนสลิป (ML Kit + เดือนไทยจาก Tesseract) → EXIF ของรูป → เวลาของไฟล์ → เวลาปัจจุบัน
 ```
 
 ---
@@ -33,10 +41,12 @@
 | แพลตฟอร์ม | **Android** อย่างเดียว | ผู้ใช้ใช้ Android |
 | ภาษา / UI | **Kotlin + Jetpack Compose** | เป็นมาตรฐานของ Google, ML Kit รองรับ Android โดยตรง, โครงภาษาคล้าย C# ที่ผู้ใช้เคยใช้ |
 | IDE | Android Studio (Quail 3 / 2026.1.3) | ฟรี เป็นเครื่องมือหลักของ Android |
-| OCR | **Google ML Kit Text Recognition (Latin) แบบ bundled** | ทำงานในเครื่อง ฟรี โมเดลอยู่ในแอป ไม่ต้องโหลดผ่านเน็ต |
+| OCR | **Google ML Kit Text Recognition (Latin) แบบ bundled + Tesseract4Android (`tessdata_fast/tha.traineddata` + Otsu)** | ทำงานในเครื่อง 100% ไม่ต้องต่อเน็ต ML Kit อ่านตัวเลขแม่น ส่วน Tesseract เสริมเดือนไทยและชื่อผู้รับ |
 | อ่าน QR | **Google ML Kit Barcode Scanning แบบ bundled** | เหตุผลเดียวกัน |
 | ฐานข้อมูล | **Room** (SQLite บนมือถือ) | เป็นมาตรฐานของ Android |
-| เลือกรูป | **Android Photo Picker** (เลือกได้สูงสุด 20 ใบ) | ไม่ต้องขอสิทธิ์อ่านคลังรูปทั้งหมด |
+| เก็บค่าตั้งค่า | **DataStore Preferences** | รุ่นใหม่ของ SharedPreferences อ่าน/เขียนนอก main thread และเป็น Flow (เก็บงบ, ชื่อบัญชีตัวเอง, เวลาสแกน, คิวรอตรวจ) |
+| DI | **Hilt** (ผ่าน KSP) | มาตรฐานของ Android จัดการ `@Singleton` และฉีดเข้า `@HiltViewModel` อัตโนมัติ |
+| เลือกรูป | **Android Photo Picker** (เลือกได้สูงสุด 20 ใบ) + ปุ่ม **"หาสลิปในอัลบั้ม"** | Photo Picker ไม่ต้องขอสิทธิ์ ส่วนสแกนอัลบั้มขอสิทธิ์ `READ_MEDIA_IMAGES` (หรือ `READ_EXTERNAL_STORAGE` บน Android 8–12) เฉพาะตอนกดปุ่ม ปฏิเสธได้ |
 | สลับหน้าจอ | **Navigation Compose** (route แบบข้อความ) | มาตรฐานของ Compose, เรียนง่ายกว่าแบบ type-safe ที่ต้องเพิ่ม plugin |
 | สิทธิ์อินเทอร์เน็ต | **ตัดออก** ด้วย `tools:node="remove"` | ML Kit พ่วง library ส่งสถิติ (`datatransport`) ที่เพิ่มสิทธิ์ INTERNET มาเอง |
 | ทดสอบ | **Android Emulator บนคอม** (AVD `Pixel_SlipTracker_36`, Android 16) | ผู้ใช้ตกลงให้ทดสอบบนคอมได้ (image Android 17 crash บนเครื่องนี้ ดูหัวข้อ 9) |
@@ -53,7 +63,11 @@
 | Compose BOM | 2026.11.01 | |
 | Room / KSP | 2.8.5 / 2.3.14 | |
 | ML Kit Barcode / Text Recognition | 17.3.0 / 16.0.1 | แบบ bundled |
+| Tesseract4Android | 4.9.0 | OCR ภาษาไทยออฟไลน์ (`tessdata_fast/tha.traineddata`) |
 | Navigation Compose | 2.10.2 | |
+| DataStore Preferences | 1.3.0 | เก็บค่าตั้งค่าแบบ key-value |
+| Hilt | 2.60.1 | DI ผ่าน KSP (รองรับ AGP 9.3) |
+| `hilt-navigation-compose` | 1.4.0 | `hiltViewModel()` ใน Compose Navigation |
 
 ---
 
@@ -63,19 +77,19 @@
 
 **ผลจากสลิปจริง (กรุงไทย 1 ใบ):** ตัวเลขอ่านถูก (`50.00`, `0.00`, `19:43`, `2569`) ส่วนคำไทยกลายเป็นตัวอักษรละตินมั่ว ๆ เช่น "จำนวนเงิน" → `auɔutūu`, "พ.ย." → `W.a.`, "บาท" → `Un` / `Uin` และอ่าน `1` ในรหัสอ้างอิงเป็น `l`
 
-**แนวทางใน v1 คือออกแบบให้ไม่ต้องอ่านภาษาไทย:**
+**แนวทางปัจจุบัน (เดิม v1 ออกแบบให้ไม่ต้องอ่านภาษาไทย ต่อมาเสริม Tesseract ไทยใน C3/E2):**
 
 | ข้อมูล | ได้มาจาก |
 |---|---|
-| ยอดเงิน | OCR หาตัวเลขรูปแบบเงิน แล้วเลือกบรรทัดที่สูงที่สุด **เฉพาะในบรรทัดที่เป็นตัวเลขเงิน** (ดูหัวข้อ 6) |
-| วันเวลา | **วันเวลาที่พิมพ์บนสลิป** (OCR) ก่อน ถ้าไม่เจอค่อยใช้ EXIF → เวลาของไฟล์ → เวลาปัจจุบัน (เปลี่ยนจากแผนเดิม ดูหัวข้อ 8) |
+| ยอดเงิน | ML Kit OCR หาตัวเลขรูปแบบเงิน แล้วเลือกบรรทัดที่สูงที่สุด **เฉพาะในบรรทัดที่เป็นตัวเลขเงิน** (ดูหัวข้อ 6) |
+| วันเวลา | **วันเวลาที่พิมพ์บนสลิป** (ML Kit + อ่านเดือนไทยด้วย Tesseract จึงแทบไม่ต้องเดาเดือน) ถ้าไม่เจอค่อยใช้ EXIF → เวลาของไฟล์ → เวลาปัจจุบัน |
 | กันบันทึกซ้ำ | `slipKey` = ข้อความใน QR (มีรหัสอ้างอิงของรายการอยู่ข้างใน) ถ้าไม่มี QR ใช้ SHA-256 ของไฟล์ |
-| หมวดหมู่ | ผู้ใช้เลือกในหน้ายืนยัน |
-| ชื่อผู้รับ | v1 ไม่อ่าน (v2 อาจใช้ Tesseract) |
+| หมวดหมู่ | `CategorySuggester` เดาให้ (ตรงชื่อบัญชีตัวเอง → `โอนเข้าบัญชีตัวเอง`, เคยมีประวัติผู้รับ → หมวดล่าสุด, ไม่เคยมี → `ไม่ระบุ` แล้วผู้ใช้แก้ได้) |
+| ชื่อผู้รับ | Tesseract + `ThaiSlipParser` เก็บในคอลัมน์ `receiver` (ผู้ใช้แก้ได้) |
 
 ### วิธีหาวันเวลาจากสลิป (`TxnTimeResolver`)
-- **เดือนภาษาอังกฤษ** เช่น `21 Nov 26 17:45` → ได้วันเวลาครบ
-- **เดือนภาษาไทยที่ OCR อ่านมั่ว** เช่น `20 W.a. 2569- 19:43` → ได้วัน ปี เวลา แต่ไม่รู้เดือน จึง**เดาเดือน**: เลือกเดือนล่าสุดที่ยังไม่เลยเวลาของไฟล์รูป (สลิปต้องถูกเซฟหลังโอนเสมอ) เผื่อนาฬิกาคลาด 10 นาที
+- **เดือนภาษาอังกฤษ** เช่น `21 Nov 26 17:45` หรือ **เดือนภาษาไทยที่ Tesseract อ่านได้** เช่น `20 พ.ย. 2569 - 19:43` → ได้วันเวลาครบ (ที่มา "วันเวลาบนสลิป")
+- **เดือนภาษาไทยที่ยังอ่านไม่ได้** (กรณีส่วนน้อยที่ Tesseract พลาด) เช่น `20 W.a. 2569- 19:43` → ได้วัน ปี เวลา แต่ไม่รู้เดือน จึง**เดาเดือน**: เลือกเดือนล่าสุดที่ยังไม่เลยเวลาของไฟล์รูป (สลิปต้องถูกเซฟหลังโอนเสมอ) เผื่อนาฬิกาคลาด 10 นาที
 - ปี พ.ศ. 4 หลักลบ 543 / ปี 2 หลัก: 60 ขึ้นไปถือเป็น พ.ศ. (69 → 2026) ต่ำกว่า 60 ถือเป็น ค.ศ. (26 → 2026)
 - หน้ายืนยันแสดง "ที่มา" ของเวลาเสมอ (เช่น "วันเวลาบนสลิป (เดาเดือน)") และผู้ใช้แก้ได้
 
@@ -95,9 +109,9 @@
 7. **แก้ไข / ลบรายการ** จากหน้าแรกหรือหน้าสรุปเดือน (ลบต้องยืนยัน ลบแล้วเลือกสลิปเดิมบันทึกใหม่ได้)
 
 ### นอกขอบเขต v1 (ไว้ทำทีหลัง)
-- สแกนอัลบั้มแอปธนาคารอัตโนมัติ (ต้องขอสิทธิ์ `READ_MEDIA_IMAGES`)
-- อ่านชื่อผู้รับภาษาไทย (Tesseract บน Android)
-- จัดหมวดอัตโนมัติจากชื่อผู้รับ
+- ~~สแกนอัลบั้มแอปธนาคารอัตโนมัติ (ต้องขอสิทธิ์ `READ_MEDIA_IMAGES`)~~ ทำแล้ว (C5, บันทึกอัตโนมัติใน E1)
+- ~~อ่านชื่อผู้รับภาษาไทย (Tesseract บน Android)~~ ทำแล้ว (C3, ปรับความแม่นใน E2)
+- ~~จัดหมวดอัตโนมัติจากชื่อผู้รับ~~ ทำแล้ว (C4)
 - ~~กราฟ, export CSV, backup~~ ทำแล้ว (C1, C2)
 - ~~งบประมาณ~~ ทำแล้ว (C6) / รายรับ / แจ้งเตือนผ่าน notification ของระบบ
 
@@ -125,7 +139,7 @@ data class TransactionEntity(
 - insert ใช้ `OnConflictStrategy.IGNORE`: `slipKey` ซ้ำจะได้ `-1` ไม่เขียนทับของเดิม
 - สรุปรายวันใช้ `GROUP BY strftime('%Y-%m-%d', txnTime / 1000, 'unixepoch', 'localtime')`
 
-หมวดเริ่มต้น: อาหาร, เดินทาง, ช้อปปิ้ง, ที่พัก/บิล, การเรียน, อื่น ๆ (ไม่เลือก = "ไม่ระบุ")
+หมวดเริ่มต้น: อาหาร, เดินทาง, ช้อปปิ้ง, ที่พัก/บิล, การเรียน, อื่น ๆ, โอนเข้าบัญชีตัวเอง (ไม่นับเป็นรายจ่าย; ไม่เลือก = "ไม่ระบุ")
 
 ### เวอร์ชันของฐานข้อมูล
 | version | เปลี่ยนอะไร | Migration |
@@ -133,6 +147,8 @@ data class TransactionEntity(
 | 1 | MVP: `amount REAL` (บาท, `Double`) | - |
 | 2 | B3: `amountSatang INTEGER` (สตางค์, `Long`) เพราะ `Double` บวกทศนิยมแล้วคลาด (0.1 × 10 ≠ 1.0) | `MIGRATION_1_2`: สร้างตารางใหม่ → คัดลอกด้วย `CAST(ROUND(amount * 100) AS INTEGER)` → สลับตาราง → สร้าง index ใหม่ |
 | 3 | A4: `thumbnailFile TEXT` (ชื่อไฟล์รูปย่อ) | `MIGRATION_2_3`: `ALTER TABLE ... ADD COLUMN` (รายการเก่าได้ค่า NULL = ไม่มีรูป) |
+
+- ปัจจุบันฐานข้อมูลยังคงเป็น **version 3** (เฟส C3–E2 ไม่ได้เพิ่ม migration เพราะใช้คอลัมน์ `receiver` เดิมและเก็บค่าตั้งค่าใน DataStore)
 
 - โครงสร้างแต่ละเวอร์ชันอยู่ใน `app/schemas/` (Room Gradle plugin สร้างให้ ต้อง commit)
 - `MigrationTest` ทดสอบด้วย `MigrationTestHelper` และทดสอบอัปเกรดแอปทับข้อมูลจริงบน emulator แล้ว ยอดตรงเดิมทุกรายการ
@@ -150,7 +166,7 @@ data class TransactionEntity(
 3. ตัดค่า `0.00` (ค่าธรรมเนียม)
 4. เลือกค่าในบรรทัดที่ **สูงที่สุด** (`boundingBox`) ถ้าสูงเท่ากันเลือกค่ามากกว่า
    - **สำคัญ:** เทียบความสูงเฉพาะบรรทัดที่ผ่านข้อ 2 เท่านั้น สลิปกรุงไทยจริงมีไอคอน `e` (สูง 75) และคำไทยมั่ว ๆ (สูง 71) ที่สูงกว่าบรรทัดยอดเงิน (65)
-5. ผู้ใช้ต้องยืนยันเสมอ
+5. เดิมผู้ใช้ต้องยืนยันทุกใบ ตั้งแต่ E1 สลิปจากการสแกนอัลบั้ม (และปุ่ม "บันทึกที่เหลือทั้งหมด") บันทึกอัตโนมัติเมื่ออ่านยอดได้ ส่วนใบที่อ่านยอดไม่ได้ต้องให้ผู้ใช้ตรวจเองเสมอ (ห้ามบันทึก 0 บาท) และแก้ไขภายหลังได้ทุกรายการ
 
 เขียนเป็นฟังก์ชันล้วนใน `domain/` พร้อม unit test 15 ข้อ (รวมข้อความ OCR จริงจากสลิปกรุงไทย ที่เปลี่ยนรหัสอ้างอิง เลขบัญชี และชื่อเป็นค่าปลอมแล้ว)
 
@@ -180,17 +196,26 @@ data class TransactionEntity(
 
 ### สถาปัตยกรรม (ตามที่ทำจริง)
 ```
-SlipTrackerApp.kt  ← สร้างฐานข้อมูลครั้งเดียวทั้งแอป (manual dependency injection)
-ui/      ← Compose screens + ViewModel + AppNavHost (Home, AddSlip, Month, Edit)
-domain/  ← ฟังก์ชันล้วน ทดสอบบนคอมได้: SlipParser, TxnTimeResolver, SlipKey, TimeRange, AmountInput, BatchSummary
-data/    ← Room (Entity, DAO, Database), Repository
-ml/      ← ตัวห่อ ML Kit และการอ่านไฟล์รูป: QrReader, TextReader, ImageTimeReader
+SlipTrackerApp.kt, MainActivity.kt  ← @HiltAndroidApp / @AndroidEntryPoint
+ui/      ← AppNavHost, AppViewModel, HomeScreen, HomeViewModel, SlipScreen, SlipViewModel,
+           UncategorizedScreen, UncategorizedViewModel, MonthScreen, MonthViewModel,
+           EditScreen, EditViewModel, DataScreen, DataViewModel,
+           TransactionForm, BudgetViews, Charts, Common, theme/Theme
+domain/  ← ฟังก์ชันล้วน (ทดสอบบนคอมได้): AmountInput, AutoImportSummary, BatchSummary, Budget,
+           CategorySuggester, ChartMath, Csv, ImageSizing, ModelFileCheck, OcrModels,
+           OtsuThreshold, SlipAlbumMatcher, SlipKey, SlipParser, ThaiDateFormat,
+           ThaiSlipParser, TimeRange, TxnTime
+data/    ← AppDatabase, Migrations, TransactionEntity, TransactionDao, TransactionRepository,
+           SettingsRepository, ThumbnailStore, BackupCodec, BackupManager
+di/      ← AppModule (Hilt @Singleton: Database, DAO, Repository, ThumbnailStore,
+           SettingsRepository, BackupManager, AlbumSlipScanner)
+ml/      ← QrReader, TextReader, ThaiTextReader, ImageTimeReader, AlbumSlipScanner, SlipImporter
 ```
 
 ### Test
-- **Unit test (รันบนคอม):** 90 ข้อ ใน `app/src/test` → `.\gradlew.bat :app:testDebugUnitTest` (GitHub Actions รันให้ทุก PR)
-- **Instrumented test (รันบน emulator):** 22 ข้อ (DAO 9 + Migration 3 + รูปย่อ/ลบ/เลิกทำ 6 + สำรอง/กู้คืน 4) ใน `app/src/androidTest` → `.\gradlew.bat :app:connectedDebugAndroidTest`
-  (Gradle จะถอนแอปออกแล้วติดตั้งใหม่ ข้อมูลในแอปบน emulator จะหาย)
+- **Unit test (รันบนคอม):** 156 ข้อ ใน `app/src/test` → `.\gradlew.bat :app:testDebugUnitTest` (GitHub Actions รันให้ทุก PR)
+- **Instrumented test (รันบน emulator):** 45 ข้อ (DAO, Migration, รูปย่อ/ลบ/เลิกทำ, สำรอง/กู้คืน, Tesseract และ Compose UI) ใน `app/src/androidTest` → `$env:ANDROID_SERIAL = 'emulator-5554'; .\gradlew.bat :app:connectedDebugAndroidTest`
+  (อย่ารันตอนมือถือจริงต่ออยู่โดยไม่ระบุ `ANDROID_SERIAL` เพราะ Gradle จะถอนแอปแล้วติดตั้งใหม่ ข้อมูลในแอปจะหาย; หรือรันเฉพาะ UI test ด้วย `adb -s emulator-5554 shell am instrument -w -e package com.chayakorn.sliptracker.ui com.chayakorn.sliptracker.test/androidx.test.runner.AndroidJUnitRunner`)
 
 ---
 
@@ -233,7 +258,7 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 ## 10. สิ่งที่มีอยู่แล้ว
 
 - **GitHub repo:** `https://github.com/Chayakorn05/slip-tracker` (Private)
-  - `main`: โค้ดแอป MVP ขั้น 0–10 (merge จาก PR #1) + เอกสารนี้ + [README.md](README.md)
+  - `main`: ปัจจุบันมีโค้ดถึง PR #16 + เอกสารนี้ + [README.md](README.md) (PR #17 รวมงานเฟส C–E รอ merge)
   - GitHub Actions (`.github/workflows/unit-tests.yml`) รัน unit test ทุกครั้งที่ push เข้า `main` และทุก Pull Request
 - **Prototype Python** (`slip-tracker.zip`): CLI สแกนสลิปด้วย Tesseract + OpenCV + SQLite บนคอม
   ไม่ใช้ในแอป Android แต่มี logic ให้อ้างอิง: regex ยอดเงิน, การแปลงวันที่ไทย, การกันซ้ำด้วย QR, schema และ test case
@@ -244,8 +269,7 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 ## 11. คำถามที่ยังเปิดอยู่
 
 - ~~จะเก็บ repo เดิมหรือแยก repo ใหม่~~ → ใช้ repo เดิม วางโปรเจกต์ Android ที่ root
-- ผู้ใช้ใช้แอปธนาคารอะไรบ้าง → รู้แล้ว 2 ธนาคาร: กรุงไทย และ **กสิกรไทย (K PLUS) ซึ่งเป็นแอปหลัก**
-- ไฟล์สลิปที่ได้มาผ่านช่องทางไหน (เซฟจากแอปธนาคารโดยตรง หรือส่งต่อผ่านแอปอื่น) และแอปธนาคารเซฟลงคลังรูปอัตโนมัติหรือไม่
+- ผู้ใช้ใช้แอปธนาคารอะไรบ้าง → ตรวจสอบชื่อโฟลเดอร์จริงบน Samsung A52 แล้ว: **`Pictures/K PLUS`**, **`Pictures/Krungthai NEXT`**, **`Pictures/MAKE by KBank`**, **`Pictures/PaoTang`**, **`Pictures/TrueMoney`** (ใส่รองรับทั้งหมดใน C5 แล้ว)
 - ~~มือถือรุ่นอะไร~~ → Samsung Galaxy A52 5G (SM-A526B), Android 14, arm64
 
 ---
@@ -255,6 +279,8 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 ### ทำแล้วหลัง MVP
 | PR | งาน |
 |---|---|
+| E2 | **OCR ภาษาไทยแม่นขึ้นด้วยการปรับภาพ + จูน parser (วัดด้วยสลิปจริง 142 ใบ):** ปรับภาพเป็นขาวดำแบบ Otsu ก่อนส่ง Tesseract เป็นค่าเริ่มต้น / ลอง `tessdata_best` แล้วไม่ใช้ (ผลเท่ากันแต่ช้ากว่า 3.7 เท่า แอปใหญ่ขึ้น 6.5 MB) / บังคับอัปเดตไฟล์โมเดลเมื่อขนาดเปลี่ยน / จูน `ThaiSlipParser` สำหรับ Krungthai (ชื่อผู้รับอยู่บรรทัดถัดจาก "ไปยัง") และ K PLUS (ขยะหน้าคำนำหน้าชื่อ) + เดือนย่อแบบ `พุย.` / ผล: ชื่อผู้รับที่ดูถูกต้อง 61 → 137 จาก 142 ใบ, ต้องเดาเดือน 8 → 3 ใบ, เวลา ~440 ms/ใบเท่าเดิม / เพิ่ม `ThaiOcrBenchmarkTest` (ข้ามเองถ้าไม่มีรูปใน `/sdcard/Download/slipbench/`) รายละเอียดใน docs/ROADMAP.md |
+| E1 | **บันทึกสลิปอัตโนมัติ (`ml/SlipImporter.kt`):** pipeline นำเข้าสลิป 1 ใบใช้ร่วมกันทั้งหน้ายืนยัน การสแกนอัลบั้ม และปุ่ม "บันทึกที่เหลือทั้งหมด" (เช็กซ้ำก่อนรัน OCR, อ่านยอดไม่ได้ → ไม่บันทึก) / สแกนอัลบั้มบันทึกให้เลยพร้อม progress และสรุป "บันทึกแล้ว X · รอเลือกหมวด Y · ซ้ำ Z · อ่านยอดไม่ได้ W" + เตือนงบ / ชิป "รอเลือกหมวด (n)" → หน้ารายการ `ไม่ระบุ` → bottom sheet แตะหมวดครั้งเดียว / ชิป "อ่านยอดไม่ได้ (n) — ตรวจเอง" เก็บ Uri ใน DataStore ถาวร / สแกนไล่จากเก่าไปใหม่และเลื่อนเวลาสแกนไปแค่ใบที่อ่านจริง (กันสลิปหายเมื่อติดเพดาน) / `ImageTimeReader` อ่าน `DATE_MODIFIED` ของ MediaStore เมื่อไม่มีเวลาอื่น / โค้ดส่วนใหญ่เขียนโดย Antigravity CLI แล้ว Claude ตรวจ แก้ compile error และบั๊ก 3 ข้อจากรีวิว ทดสอบ end-to-end บน emulator ด้วย release APK |
 | #1 | MVP ขั้น 0–10 |
 | #2 | GitHub Actions รัน unit test, `.gitattributes` (`gradlew` เป็น LF และ executable), README พร้อมภาพหน้าจอ |
 | #3 | **Process death:** คิวสลิป ค่าในฟอร์ม และผลสรุป เก็บใน `SavedStateHandle` ทดสอบด้วย `adb shell am kill` แล้ว (พบว่าสิทธิ์อ่านรูปของ Photo Picker ยังอยู่หลัง process death บน Android 16) |
@@ -262,6 +288,13 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 | A4 | **ปิด Android Auto Backup** (`allowBackup="false"`): ระบบเคยสำรองฐานข้อมูลและรูปย่อขึ้น Google Drive ได้ ซึ่งขัดกับหลัก "ไม่ส่งข้อมูลออกนอกมือถือ" ตรวจแล้วด้วย `bmgr backupnow` → "Backup is not allowed" |
 | A4 | **เก็บรูปย่อของสลิปในแอป** (ด้านยาว ≤ 1280 px, JPEG ~60 KB) แสดงในหน้าแก้ไข ลบรายการแล้วลบรูปด้วย ทดสอบแล้วว่าลบรูปต้นฉบับในคลังรูปทิ้ง ก็ยังเปิดดูสลิปได้ |
 | C1 | **ส่งออก CSV / สำรอง / กู้คืนเป็นไฟล์** (หน้า "ข้อมูล") ผ่าน Storage Access Framework ไฟล์สำรองเป็น .zip (manifest + `transactions.csv` + รูปย่อ) กู้คืนแบบรวม ข้ามรายการซ้ำ กัน Zip Slip ทดสอบแล้ว: ล้างข้อมูลแอป → กู้คืน → ได้รายการและรูปย่อคืนครบ |
+| C5 | **ปุ่ม "หาสลิปในอัลบั้ม" (`ml/AlbumSlipScanner.kt`, `domain/SlipAlbumMatcher.kt`):** เพิ่มปุ่มบนหน้าแรกที่ขอสิทธิ์ `READ_MEDIA_IMAGES` (Android 13+) / `READ_EXTERNAL_STORAGE` (`maxSdkVersion=32`, Android 8–12) เฉพาะตอนกดปุ่ม พร้อมกล่องอธิบายว่าค้นเฉพาะโฟลเดอร์สลิปธนาคารและแอปไม่มีสิทธิ์อินเทอร์เน็ต (ปฏิเสธก็ยังใช้ Photo Picker ได้เหมือนเดิม) / Query `MediaStore` เฉพาะโฟลเดอร์แอปธนาคาร (`K PLUS`, `Krungthai NEXT`, `MAKE by KBank`, `PaoTang`, `TrueMoney` ที่ตรวจจริงจาก Samsung A52 + ธนาคารไทยหลักอื่น ๆ) โดยครั้งแรกย้อนหลัง 30 วัน ครั้งถัดไปใช้เวลาสแกนล่าสุดใน DataStore (เผื่อทับซ้อน 5 นาที) ข้ามใบที่บันทึกแล้วด้วย `slipKey` และส่งเข้าคิวหน้ายืนยันโดยไม่เปิด Photo Picker (จำกัดชุดละ 20 ใบ) / ทดสอบบน emulator และติดตั้งทดสอบบนมือถือจริง Samsung A52 5G แล้ว (28 พ.ย. 2026) → ต่อยอดเป็นเฟส E1 (Auto-save) ใน `docs/ROADMAP.md` |
+| C4 | **จัดหมวดอัตโนมัติจากชื่อผู้รับ + ชื่อบัญชีตัวเอง (`domain/CategorySuggester.kt`):** Query ประวัติ `(receiver, category)` ล่าสุดจากตาราง `transactions` เดิม (ไม่ต้องทำ migration) + เก็บรายชื่อบัญชีตัวเองใน DataStore (`SettingsRepository`, ตั้งค่าได้ในหน้า "ข้อมูล") / normalize ชื่อผู้รับโดยตัดคำนำหน้า (`นาย/นาง/นางสาว/น.ส./Mr./Ms.`), ยุบช่องว่าง/จุด/ดอกจัน และรวมสระ `ํา` → `ำ` (รองรับชื่อที่ธนาคารบังท้ายด้วย `***`) / ลำดับความสำคัญ: ตรงชื่อบัญชีตัวเอง → เลือก `โอนเข้าบัญชีตัวเอง`, เคยมีประวัติ → เลือกหมวดล่าสุดพร้อมข้อความ `"ที่มา: เลือกให้จากครั้งก่อน"` (ผู้ใช้เปลี่ยนได้เสมอ และแตะเลือกเองจะล้างป้ายที่มา) |
+| C3 | **OCR ภาษาไทย (`tesseract4android 4.9.0` + `tessdata_fast/tha.traineddata` 1.02 MB):** ใช้ `ml/ThaiTextReader.kt` (ล็อกด้วย `Mutex`, ย่อรูปด้านยาว ≤ 1280 px, คัดลอก `tha.traineddata` ลง `filesDir` ครั้งแรก) รันคู่ขนานกับ ML Kit (ML Kit อ่านตัวเลข, Tesseract เสริมเดือนไทยและชื่อผู้รับ) + `domain/ThaiSlipParser.kt` (normalize `ํา` → `ำ`, รองรับเดือนย่อที่ติดสระล่างอย่าง `พ.ุย.`, ขยะไอคอนหน้าคำว่า `ไปยัง`, และเลขบัญชีที่อ่านเป็น `%%%`) / เก็บชื่อผู้รับในคอลัมน์ `receiver` เดิม (ไม่ต้องทำ migration) แสดงและแก้ได้ในหน้ายืนยัน หน้าแก้ไข และแถวรายการ / **ผลวัดจริงบน emulator (`Pixel_SlipTracker_36`):** เวลาอ่านต่อใบ ~354 ms (สลิปจำลองใน `ThaiTextReaderTest`), ขนาด release APK `arm64-v8a` = 27.92 MB (เดิม ~19.7 MB, +8.2 MB), `armeabi-v7a` = 20.30 MB, `x86_64` = 29.80 MB / สลิปจริงกรุงไทย 1/1 ใบใน release APK: อ่านเดือนไทยถูก (`20/11/2569 19:43`, ที่มา `วันเวลาบนสลิป` ไม่ใช่เดาเดือน) และดึงชื่อผู้รับไทยเติมในฟอร์มถูกต้อง / เพิ่มกฎ `-keep` JNI ของ Tesseract/Leptonica ใน `proguard-rules.pro` |
+| D1 | **Hilt Dependency Injection:** เพิ่ม Hilt `2.60.1` (รองรับ AGP 9.3 + KSP) และ `hilt-navigation-compose 1.4.0` สร้าง `di/AppModule.kt` จัดการ `@Singleton` ของ `AppDatabase`, `TransactionDao`, `ThumbnailStore`, `TransactionRepository`, `SettingsRepository`, `BackupManager` / ใส่ `@HiltAndroidApp` ที่ `SlipTrackerApp` และ `@AndroidEntryPoint` ที่ `MainActivity` / ย้าย ViewModel ทั้ง 6 ตัวเป็น `@HiltViewModel` + `@Inject constructor` (เลิกใช้ `AndroidViewModel` และ `as SlipTrackerApp`) และใช้ `androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()` ใน Compose ทั้ง 6 จุด / ทดสอบ unit 102 + instrumented 35 ผ่าน และติดตั้ง release APK บน emulator อ่านสลิปด้วย ML Kit ได้ปกติ |
+| D2 | **Compose UI test (10 ข้อ):** เพิ่ม `ui-test-junit4` (ใช้ `v2.createComposeRule` ของ Compose BOM 2026.11.01) และ `ui-test-manifest` ทดสอบส่วนวาดล้วน 3 จุดบน emulator: `HomeContentTest` (4 ข้อ: ยอดวันนี้ พ.ศ., การ์ดงบ+เกินงบ+TalkBack, โอนเข้าบัญชีตัวเอง, กดปุ่ม/แถว), `BudgetDialogTest` (3 ข้อ: ค่าผิดปุ่มปิด, ค่าถูกคืนสตางค์, ลบงบ), `TransactionFormTest` (3 ข้อ: วันที่ พ.ศ.+ที่มาเวลา, เลือก/ยกเลิกชิปหมวด, ตรวจยอดเงิน) ผ่านครบ 35/35 |
+| D3 | **แสดงปีเป็น พ.ศ. (`ThaiDateFormat`):** รวมตัวจัดรูปแบบวันเวลาฝั่ง UI ไว้ที่ `domain/ThaiDateFormat.kt` (บวก 543 เอง + ชื่อเดือนไทยคงที่ ทำงานเหมือนกันตั้งแต่ Android 8 ถึง unit test) แสดง พ.ศ. ที่หน้าแรก (`27/11/2569`), หน้าสรุปเดือน (`พฤศจิกายน 2569`), หน้ายืนยัน, หน้าแก้ไข และข้อความเตือนงบ / ฐานข้อมูล, CSV ส่งออก และไฟล์สำรองยังเก็บเป็น ค.ศ. ตามมาตรฐานสากล |
+| C6.1 | **เก็บงบรายเดือนในไฟล์สำรอง .zip:** เพิ่ม `BackupCodec.encodeManifest` / `decodeManifest` ใส่ `monthlyBudgetSatang=...` ใน `slip-tracker-backup.txt` ตอนกู้คืนใช้ `SettingsRepository.setMonthlyBudgetIfUnset` กู้งบเฉพาะเมื่อเครื่องยังไม่ได้ตั้ง (ไม่ทับงบเดิม) รองรับไฟล์สำรองเก่าที่ไม่มีบรรทัดนี้ และแสดงในข้อความผลกู้คืนว่ากู้งบคืนหรือคงงบเดิมไว้ |
 | โอนเข้าบัญชีตัวเอง | **ไม่นับเงินโอนเข้าบัญชีตัวเองเป็นรายจ่าย** (ไอเดียจากคำถามในโพสต์ของแอปอื่น): เพิ่มหมวด `โอนเข้าบัญชีตัวเอง` (`OWN_TRANSFER`) ต่อท้ายหมวดเริ่มต้น รายการหมวดนี้ยังบันทึกและกันซ้ำตามปกติ แต่ไม่นับในยอดวันนี้ ยอดเดือน กราฟ % ของหมวด และงบ แสดงแยกเป็นบรรทัด "ไม่นับ..." ใช้หมวดแทนคอลัมน์ใหม่ จึง**ไม่ต้องทำ migration** / SQL รับชื่อหมวดที่ไม่นับเป็นพารามิเตอร์ (`:excludedCategory`) / หัวข้อรายวันคำนวณจากรายการ วันที่มีแต่ยอดโอนจึงยังแสดง / บันทึกแต่สลิปโอนจะไม่ขึ้นเตือนงบ |
 | Android 8 | **ทดสอบบน Android 8.0 (API 26 = minSdk)** ด้วย emulator `Pixel_SlipTracker_26`: instrumented test ผ่าน 21/21 และลองด้วยมือ (เลือกสลิป → OCR → บันทึก, สรุปเดือน + งบ, ลบ + เลิกทำ, สำรอง → ล้างข้อมูล → กู้คืน, ส่งออก CSV) ผ่านทั้งหมด **เจอบั๊ก:** Android 8–10 ไม่มี Photo Picker AndroidX จึงเปิดหน้าเลือกไฟล์ DocumentsUI แทน และ Uri แบบนั้นไม่มีคอลัมน์ `DATE_TAKEN` แอปจึงหาเวลาไฟล์ไม่เจอแล้วใช้เวลาปัจจุบัน แก้ให้อ่าน `last_modified` ของ `DocumentsContract` เป็นลำดับสุดท้าย / แก้ข้อความยืนยันการลบที่ยังบอกว่า "กู้คืนไม่ได้" ทั้งที่มีเลิกทำแล้ว / Android 8 ไม่มี dynamic color แอปจึงใช้ชุดสีสำรอง (ม่วง) |
 | C6 | **งบประมาณรายเดือน:** ตั้งงบ 1 ค่าใช้กับทุกเดือน (หน้าสรุปเดือน → "ตั้งงบรายเดือน") เก็บใน **DataStore Preferences** หน้าแรกและหน้าสรุปเดือนแสดงแถบงบ (ใช้ไปกี่ % / เหลือเท่าไร) ตั้งแต่ 80% ขึ้นคำว่า "ใกล้หมดงบ" เกินงบเป็นสีแดงพร้อมคำว่า "เกินงบ" (ไม่ใช้สีอย่างเดียว) หลังบันทึกสลิปครบชุด ข้อความสรุปจะเตือนเดือนที่ใช้ถึง 80% หรือเกินงบ **ไม่ใช้ notification ของระบบ** เพราะงบเปลี่ยนตอนผู้ใช้กำลังบันทึกในแอปเท่านั้น (แอปไม่มีงานเบื้องหลัง) notification จะเด้งตอนที่ผู้ใช้ดูแอปอยู่แล้ว และต้องขอสิทธิ์ `POST_NOTIFICATIONS` เพิ่ม |
@@ -277,14 +310,14 @@ ml/      ← ตัวห่อ ML Kit และการอ่านไฟล�
 
 - **test case เพิ่มเติม:** สลิป K PLUS แบบอื่น (จ่ายบิล, สแกน QR ร้านค้า) และธนาคารอื่น (SCB ฯลฯ)
 - **ยังไม่ได้วัดความเร็วอ่านสลิปบนมือถือจริงแบบเป็นตัวเลข**
-- **งบมีค่าเดียวทุกเดือน** ยังตั้งงบแยกรายหมวดหรือแยกรายเดือนไม่ได้ / งบไม่ได้อยู่ในไฟล์สำรอง (กู้คืนแล้วต้องตั้งใหม่) / แก้ยอดในหน้าแก้ไขจนเกินงบ จะเห็นแค่ที่แถบงบ ไม่มีข้อความเตือน
+- **งบมีค่าเดียวทุกเดือน** ยังตั้งงบแยกรายหมวดหรือแยกรายเดือนไม่ได้ / แก้ยอดในหน้าแก้ไขจนเกินงบ จะเห็นแค่ที่แถบงบ ไม่มีข้อความเตือน
 - **รายการที่บันทึกก่อน A4 ไม่มีรูปย่อ** (สร้างย้อนหลังไม่ได้ ถ้ารูปต้นฉบับเปิดไม่ได้แล้ว)
 - **ไม่มี backup ขึ้น cloud (ตั้งใจ):** ผู้ใช้ต้องกด "สำรองข้อมูล" เองแล้วเก็บไฟล์ไว้ที่อื่น ยังไม่มีการเตือนให้สำรองเป็นระยะ
 - **ไฟล์สำรองไม่ได้เข้ารหัส:** ใครได้ไฟล์ .zip ไปก็อ่านรายการได้ (ถ้าต้องการ ทำรหัสผ่านทีหลัง)
 - **hash ไฟล์กันซ้ำได้เฉพาะไฟล์ที่เหมือนกันทุก byte** รูปเดียวกันที่ถูกบีบอัดใหม่ (ส่งผ่าน LINE) จะได้ hash ต่างกัน (สลิปที่มี QR ไม่มีปัญหานี้)
 - **การเดาเดือน** อาจผิดถ้าเซฟสลิปไว้นานเกิน 1 เดือนแล้วค่อยเพิ่ม หรือเวลาไฟล์เพี้ยน
 - **อ่านวันที่บนสลิปได้เฉพาะเมื่อวันที่กับเวลาอยู่บรรทัดเดียวกันใน OCR**
-- **ชื่อเดือนแสดงปี ค.ศ.** (พฤศจิกายน 2026) ถ้าต้องการ พ.ศ. ต้องใช้ปฏิทินพุทธ
+- **ตัวเลือกวันที่ (`DatePickerDialog`) ของ Material 3 แสดงปี ค.ศ.** ตามค่ามาตรฐานของไลบรารี (ปุ่มวันที่และทุกหน้าจอในแอปแสดง พ.ศ. แล้ว)
 - **เลิกทำได้เฉพาะการลบล่าสุด** และถ้าหมุนจอระหว่าง Snackbar แสดง จะถือว่ายืนยันการลบ
 - **ยังไม่มีกุญแจ release จริง** (ผู้ใช้ต้องสร้างเอง ดู README) ตอนนี้ release ใช้กุญแจ debug
 - **release build ทดสอบด้วยมือ (emulator + มือถือจริง)** ไม่มี instrumented test ที่รันกับ release (ปัญหา R8 บางอย่างโผล่ตอนรันเท่านั้น)

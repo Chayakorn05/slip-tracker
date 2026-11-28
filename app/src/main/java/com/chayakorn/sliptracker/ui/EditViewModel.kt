@@ -1,13 +1,13 @@
 package com.chayakorn.sliptracker.ui
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.chayakorn.sliptracker.SlipTrackerApp
 import com.chayakorn.sliptracker.data.TransactionEntity
+import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.UNCATEGORIZED
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +18,7 @@ import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import javax.inject.Inject
 
 data class EditUiState(
     val isLoading: Boolean = true,
@@ -27,6 +28,7 @@ data class EditUiState(
 
     val amountText: String = "",
     val dateTime: LocalDateTime = LocalDateTime.now(),
+    val receiver: String = "",
     val category: String? = null,
     val note: String = "",
 
@@ -47,12 +49,11 @@ data class EditUiState(
  * Navigation ใส่ argument ของ route (เช่น id จาก "edit/5") ไว้ในนี้ให้อัตโนมัติ
  * และค่าในนี้รอดแม้ระบบปิดแอปทิ้งตอนอยู่เบื้องหลัง (process death)
  */
-class EditViewModel(
-    application: Application,
+@HiltViewModel
+class EditViewModel @Inject constructor(
+    private val repository: TransactionRepository,
     private val savedStateHandle: SavedStateHandle,
-) : AndroidViewModel(application) {
-
-    private val repository = (application as SlipTrackerApp).transactionRepository
+) : ViewModel() {
 
     // checkNotNull = ถ้าไม่มี id แปลว่าเรียกหน้านี้ผิดวิธี ให้ crash พร้อมข้อความชัด ๆ ดีกว่าทำงานผิดเงียบ ๆ
     private val id: Long = checkNotNull(savedStateHandle[ARG_ID]) { "EditViewModel ต้องมี argument \"$ARG_ID\"" }
@@ -76,6 +77,7 @@ class EditViewModel(
                     amountText = if (hasDraft) savedStateHandle[KEY_AMOUNT] ?: "" else AmountInput.formatForInput(tx.amountSatang),
                     dateTime = savedStateHandle.get<String>(KEY_DATE_TIME)?.takeIf { hasDraft }?.let(LocalDateTime::parse)
                         ?: tx.txnTime.toLocalDateTime(),
+                    receiver = if (hasDraft) savedStateHandle[KEY_RECEIVER] ?: "" else tx.receiver.orEmpty(),
                     // "ไม่ระบุ" ไม่มีชิปให้เลือก จึงแปลงเป็น null (ไม่มีชิปไหนถูกเลือก)
                     category = if (hasDraft) savedStateHandle[KEY_CATEGORY] else tx.category.takeIf { it != UNCATEGORIZED },
                     note = if (hasDraft) savedStateHandle[KEY_NOTE] ?: "" else tx.note.orEmpty(),
@@ -88,6 +90,7 @@ class EditViewModel(
                 savedStateHandle[KEY_HAS_DRAFT] = true
                 savedStateHandle[KEY_AMOUNT] = state.amountText
                 savedStateHandle[KEY_DATE_TIME] = state.dateTime.toString()
+                savedStateHandle[KEY_RECEIVER] = state.receiver
                 savedStateHandle[KEY_CATEGORY] = state.category
                 savedStateHandle[KEY_NOTE] = state.note
             }
@@ -100,6 +103,8 @@ class EditViewModel(
 
     fun onTimeChange(hour: Int, minute: Int) =
         _uiState.update { it.copy(dateTime = it.dateTime.withHour(hour).withMinute(minute)) }
+
+    fun onReceiverChange(text: String) = _uiState.update { it.copy(receiver = text) }
 
     fun onCategoryClick(category: String) =
         _uiState.update { it.copy(category = if (it.category == category) null else category) }
@@ -117,6 +122,7 @@ class EditViewModel(
             amountSatang = amount,
             txnTime = state.dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
             category = state.category ?: UNCATEGORIZED,
+            receiver = state.receiver.trim().ifEmpty { null },
             note = state.note.trim().ifEmpty { null },
         )
         runWork(successMessage = "แก้ไขแล้ว: ${AmountInput.formatForDisplay(amount)} บาท") {
@@ -156,6 +162,7 @@ class EditViewModel(
         private const val KEY_HAS_DRAFT = "draft"
         private const val KEY_AMOUNT = "draft_amount"
         private const val KEY_DATE_TIME = "draft_date_time"
+        private const val KEY_RECEIVER = "draft_receiver"
         private const val KEY_CATEGORY = "draft_category"
         private const val KEY_NOTE = "draft_note"
     }

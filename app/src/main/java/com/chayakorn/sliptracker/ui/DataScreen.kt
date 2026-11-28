@@ -14,13 +14,14 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 
 /**
  * หน้า "ข้อมูล" (C1): ส่งออก CSV, สำรองข้อมูล, กู้คืน
@@ -34,7 +35,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 fun DataScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: DataViewModel = viewModel(),
+    viewModel: DataViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -59,6 +60,26 @@ fun DataScreen(
         ScreenHeader(title = "ข้อมูล", onBack = onBack)
 
         Section(
+            title = "ชื่อบัญชีของตัวเอง",
+            description = "ใช้จัดหมวด \"โอนเข้าบัญชีตัวเอง\" อัตโนมัติเมื่อผู้รับบนสลิปตรงกับชื่อนี้\n" +
+                "ใส่ได้หลายชื่อ (ขึ้นบรรทัดใหม่หรือคั่นด้วย ,) ไม่ต้องใส่คำนำหน้า",
+        ) {
+            OutlinedTextField(
+                value = state.ownAccountNamesText,
+                onValueChange = viewModel::onOwnAccountNamesChange,
+                label = { Text("เช่น ชยากร ใจดี") },
+                minLines = 1,
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedButton(
+                onClick = viewModel::saveOwnAccountNames,
+                enabled = !state.isWorking,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("บันทึกชื่อบัญชี") }
+        }
+
+        Section(
             title = "ส่งออกเป็น CSV",
             description = "เปิดดูใน Excel หรือ Google Sheets ได้ (วันที่, เวลา, ยอดเงิน, หมวด, หมายเหตุ)",
         ) {
@@ -71,7 +92,7 @@ fun DataScreen(
 
         Section(
             title = "สำรองข้อมูล",
-            description = "บันทึกทุกรายการและรูปสลิปเป็นไฟล์ .zip\n" +
+            description = "บันทึกทุกรายการ รูปสลิป และงบรายเดือนเป็นไฟล์ .zip\n" +
                 "แอปนี้ไม่สำรองขึ้น cloud ให้อัตโนมัติ ถ้าเปลี่ยนเครื่องหรือลบแอป ต้องใช้ไฟล์นี้กู้คืน",
         ) {
             Button(
@@ -83,7 +104,7 @@ fun DataScreen(
 
         Section(
             title = "กู้คืนจากไฟล์สำรอง",
-            description = "รวมกับข้อมูลที่มีอยู่ ไม่ลบของเดิม รายการที่มีอยู่แล้วจะข้าม",
+            description = "รวมกับข้อมูลที่มีอยู่ ไม่ลบของเดิม รายการที่มีอยู่แล้วจะข้าม (ถ้าเครื่องยังไม่ได้ตั้งงบ จะกู้งบจากไฟล์ให้ด้วย)",
         ) {
             OutlinedButton(
                 // รับทั้ง application/zip และ octet-stream เพราะบางแอปจัดการไฟล์ระบุชนิด .zip ไม่ตรง

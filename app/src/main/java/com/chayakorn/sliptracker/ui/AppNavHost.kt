@@ -5,8 +5,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
@@ -27,6 +28,7 @@ object Routes {
     const val ADD_SLIP = "add"
     const val MONTH = "month"
     const val DATA = "data"  // สำรอง / ส่งออก / กู้คืน (C1)
+    const val UNCATEGORIZED = "uncategorized"  // รายการรอเลือกหมวด (E1)
     const val EDIT = "edit/{${EditViewModel.ARG_ID}}"  // {id} = ส่วนที่เปลี่ยนได้ (argument)
 
     fun edit(id: Long) = "edit/$id"
@@ -48,7 +50,7 @@ fun AppNavHost(
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
     // ViewModel ที่ขอ "นอก" NavHost = ผูกกับ Activity อยู่ได้ตลอดไม่ว่าจะเปลี่ยนไปหน้าไหน
-    appViewModel: AppViewModel = viewModel(),
+    appViewModel: AppViewModel = hiltViewModel(),
 ) {
     val navController = rememberNavController()
     // coroutine scope ที่อยู่ตราบเท่าที่ AppNavHost ยังแสดงอยู่ ใช้รอผลของ Snackbar
@@ -96,14 +98,30 @@ fun AppNavHost(
             HomeScreen(
                 message = message,
                 onAddSlipClick = { navController.navigate(Routes.ADD_SLIP) },
+                onReviewNoAmountSlips = { uris ->
+                    appViewModel.setPendingSlips(uris)
+                    navController.navigate(Routes.ADD_SLIP)
+                },
+                onUncategorizedClick = { navController.navigate(Routes.UNCATEGORIZED) },
                 onMonthClick = { navController.navigate(Routes.MONTH) },
                 onDataClick = { navController.navigate(Routes.DATA) },
                 onTransactionClick = { id -> navController.navigate(Routes.edit(id)) },
             )
         }
 
+        composable(Routes.UNCATEGORIZED) {
+            UncategorizedScreen(
+                onBack = { navController.popBackStack() },
+                onEditClick = { id -> navController.navigate(Routes.edit(id)) },
+            )
+        }
+
         composable(Routes.ADD_SLIP) {
-            AddSlipScreen(onFinished = { message -> navController.finishWith(message) })
+            val initialUris = remember { appViewModel.consumePendingSlips() }
+            AddSlipScreen(
+                initialUris = initialUris,
+                onFinished = { message -> navController.finishWith(message) },
+            )
         }
 
         composable(Routes.DATA) {

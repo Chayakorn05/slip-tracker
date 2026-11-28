@@ -25,8 +25,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import com.chayakorn.sliptracker.domain.AmountInput
@@ -43,7 +43,7 @@ fun EditScreen(
     onDeleted: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: EditViewModel = viewModel(),
+    viewModel: EditViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
@@ -96,6 +96,8 @@ fun EditScreen(
                     onTimeChange = viewModel::onTimeChange,
                     onCategoryClick = viewModel::onCategoryClick,
                     onNoteChange = viewModel::onNoteChange,
+                    receiver = state.receiver,
+                    onReceiverChange = viewModel::onReceiverChange,
                 )
 
                 state.error?.let {

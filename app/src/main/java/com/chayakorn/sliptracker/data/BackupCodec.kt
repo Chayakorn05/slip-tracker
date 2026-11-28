@@ -19,6 +19,49 @@ object BackupCodec {
     /** เวอร์ชันของรูปแบบไฟล์สำรอง ถ้าวันหลังเปลี่ยนคอลัมน์ ต้องเพิ่มเลขและรองรับไฟล์เก่า */
     const val FORMAT_VERSION = 1
 
+    /** ข้อมูลสรุปในไฟล์ manifest (slip-tracker-backup.txt) ของไฟล์สำรอง .zip */
+    data class BackupManifest(
+        val format: Int,
+        val count: Int? = null,
+        val monthlyBudgetSatang: Long? = null,  // C6.1: null = ไม่ได้ตั้งงบ หรือเป็นไฟล์สำรองรุ่นเก่า
+    )
+
+    /**
+     * เขียนไฟล์ manifest (slip-tracker-backup.txt)
+     * ใส่บรรทัด monthlyBudgetSatang เฉพาะเมื่อตั้งงบไว้ (> 0)
+     */
+    fun encodeManifest(count: Int, monthlyBudgetSatang: Long? = null): String = buildString {
+        appendLine("app=Slip Tracker")
+        appendLine("format=$FORMAT_VERSION")
+        appendLine("count=$count")
+        if (monthlyBudgetSatang != null && monthlyBudgetSatang > 0) {
+            appendLine("monthlyBudgetSatang=$monthlyBudgetSatang")
+        }
+    }
+
+    /**
+     * อ่านไฟล์ manifest (slip-tracker-backup.txt)
+     * รองรับไฟล์สำรองรุ่นเก่าที่ไม่มีบรรทัด monthlyBudgetSatang (จะได้ค่า null)
+     * และข้ามบรรทัดที่ไม่รู้จักเผื่ออนาคตเพิ่มฟิลด์ใหม่
+     *
+     * @throws IllegalArgumentException ถ้าไม่ใช่ไฟล์สำรองของแอปนี้ หรือรูปแบบไม่รองรับ
+     */
+    fun decodeManifest(text: String): BackupManifest {
+        val values = text.removePrefix(BOM)
+            .lineSequence()
+            .map { it.trim() }
+            .filter { '=' in it }
+            .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
+
+        val format = values["format"]?.toIntOrNull()
+            ?: throw IllegalArgumentException("ไม่ใช่ไฟล์สำรองของ Slip Tracker")
+        require(format == FORMAT_VERSION) { "ไฟล์สำรองรูปแบบ $format ยังไม่รองรับ" }
+
+        val count = values["count"]?.toIntOrNull()
+        val budget = values["monthlyBudgetSatang"]?.toLongOrNull()?.takeIf { it > 0 }
+        return BackupManifest(format = format, count = count, monthlyBudgetSatang = budget)
+    }
+
     /**
      * คอลัมน์ของไฟล์สำรอง ไม่มี id (ให้ฐานข้อมูลสร้างใหม่ตอนกู้คืน)
      * และไม่มี imageUri (Uri ของ Photo Picker ใช้ได้แค่ชั่วคราว เอาไปเครื่องอื่นก็เปิดไม่ได้)

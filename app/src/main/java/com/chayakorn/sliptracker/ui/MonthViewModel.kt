@@ -1,16 +1,17 @@
 package com.chayakorn.sliptracker.ui
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.chayakorn.sliptracker.SlipTrackerApp
 import com.chayakorn.sliptracker.data.CategoryTotal
 import com.chayakorn.sliptracker.data.DailyTotal
+import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.data.TransactionEntity
+import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.BudgetStatus
 import com.chayakorn.sliptracker.domain.ChartMath
 import com.chayakorn.sliptracker.domain.TimeRange
 import com.chayakorn.sliptracker.domain.isSpending
+import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 import java.time.ZoneId
+import javax.inject.Inject
 
 data class MonthUiState(
     val month: YearMonth,
@@ -72,10 +74,11 @@ data class MonthUiState(
 }
 
 /** ViewModel ของหน้าสรุปเดือน */
-class MonthViewModel(application: Application) : AndroidViewModel(application) {
-
-    private val repository = (application as SlipTrackerApp).transactionRepository
-    private val settings = (application as SlipTrackerApp).settingsRepository
+@HiltViewModel
+class MonthViewModel @Inject constructor(
+    private val repository: TransactionRepository,
+    private val settings: SettingsRepository,
+) : ViewModel() {
 
     /** เดือนที่กำลังดู เริ่มที่เดือนปัจจุบัน (อยู่ใน ViewModel จึงไม่หายตอนหมุนจอ) */
     private val selectedMonth = MutableStateFlow(YearMonth.now())

@@ -32,6 +32,7 @@ class BackupManagerTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val thumbnailsDir = File(context.filesDir, "thumbnails")
     private val backupFile = File(context.cacheDir, "test-backup.zip")
+    private val settings = SettingsRepository(context)
     private lateinit var db: AppDatabase
     private lateinit var repository: TransactionRepository
     private lateinit var manager: BackupManager
@@ -42,21 +43,23 @@ class BackupManagerTest {
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val store = ThumbnailStore(context)
         repository = TransactionRepository(db.transactionDao(), store)
-        manager = BackupManager(context, repository, store)
+        manager = BackupManager(context, repository, store, settings)
     }
 
     @Before
-    fun setUp() {
+    fun setUp() = runBlocking<Unit> {
         thumbnailsDir.deleteRecursively()
         backupFile.delete()
+        settings.setMonthlyBudget(null)
         freshDatabase()
     }
 
     @After
-    fun tearDown() {
+    fun tearDown() = runBlocking<Unit> {
         db.close()
         thumbnailsDir.deleteRecursively()
         backupFile.delete()
+        settings.setMonthlyBudget(null)
     }
 
     private fun slipImage(): Uri {
@@ -122,5 +125,78 @@ class BackupManagerTest {
         assertEquals("﻿วันที่,เวลา,ยอดเงิน (บาท),หมวด,หมายเหตุ", lines[0])
         assertTrue(lines[1].endsWith(",45.50,อาหาร,"))
         csvFile.delete()
+    }
+
+    @Test
+    fun backupThenRestoreOnEmptyDevice_restoresMonthlyBudget() = runBlocking<Unit> {
+        settings.setMonthlyBudget(700_000L)
+        repository.add(TransactionEntity(slipKey = "qr:A", txnTime = 1_000, amountSatang = 5000))
+
+        manager.backup(Uri.fromFile(backupFile))
+
+        // จำลองเครื่องใหม่: ล้างทั้งฐานข้อมูลและงบที่ตั้งไว้
+        freshDatabase()
+        settings.setMonthlyBudget(null)
+
+        val result = manager.restore(Uri.fromFile(backupFile))
+        assertEquals(
+            BackupManager.RestoreResult(
+                added = 1,
+                skipped = 0,
+                budgetStatus = BackupManager.BudgetRestoreStatus.RESTORED,
+                restoredBudgetSatang = 700_000L,
+            ),
+            result,
+        )
+        assertEquals(700_000L, settings.getMonthlyBudget())
+    }
+
+    @Test
+    fun restoreDoesNotOverwriteExistingBudget() = runBlocking<Unit> {
+        settings.setMonthlyBudget(700_000L)
+        repository.add(TransactionEntity(slipKey = "qr:A", txnTime = 1_000, amountSatang = 5000))
+        manager.backup(Uri.fromFile(backupFile))
+
+        // เครื่องปัจจุบันตั้งงบใหม่ไว้แล้ว ต้องไม่ถูกไฟล์สำรองเขียนทับ
+        freshDatabase()
+        settings.setMonthlyBudget(500_000L)
+
+        val result = manager.restore(Uri.fromFile(backupFile))
+        assertEquals(
+            BackupManager.RestoreResult(
+                added = 1,
+                skipped = 0,
+                budgetStatus = BackupManager.BudgetRestoreStatus.KEPT_EXISTING,
+                restoredBudgetSatang = null,
+            ),
+            result,
+        )
+        assertEquals(500_000L, settings.getMonthlyBudget())
+    }
+
+    @Test
+    fun legacyBackupWithoutBudgetRestoresCleanly() = runBlocking<Unit> {
+        val tx = TransactionEntity(slipKey = "qr:OLD", txnTime = 1_000, amountSatang = 9900, category = "อาหาร")
+        ZipOutputStream(backupFile.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("slip-tracker-backup.txt"))
+            zip.write("app=Slip Tracker\nformat=1\ncount=1\n".toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("transactions.csv"))
+            zip.write(BackupCodec.encodeBackup(listOf(tx)).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+
+        val result = manager.restore(Uri.fromFile(backupFile))
+        assertEquals(
+            BackupManager.RestoreResult(
+                added = 1,
+                skipped = 0,
+                budgetStatus = BackupManager.BudgetRestoreStatus.NONE,
+                restoredBudgetSatang = null,
+            ),
+            result,
+        )
+        assertEquals(null, settings.getMonthlyBudget())
+        assertEquals(9900L, repository.findBySlipKey("qr:OLD")!!.amountSatang)
     }
 }
