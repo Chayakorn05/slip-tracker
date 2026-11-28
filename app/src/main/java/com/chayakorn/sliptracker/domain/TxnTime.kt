@@ -124,6 +124,13 @@ object TxnTimeResolver {
         return null
     }
 
+    /**
+     * วันโอนที่ได้จากเดือนภาษาไทย (Tesseract) ต้องไม่อยู่หลังเวลาที่เซฟรูป (หรือเวลาปัจจุบัน ถ้าไม่รู้เวลาไฟล์)
+     * เพราะต้องโอนก่อนจึงจะมีสลิปให้เซฟ เผื่อนาฬิกาคลาดไว้ 1 วัน
+     */
+    private fun isPlausible(candidate: LocalDateTime, imageTime: ImageTime?, now: LocalDateTime): Boolean =
+        !candidate.isAfter((imageTime?.dateTime ?: now).plusDays(1))
+
     private fun SlipDate.toDateTime(month: Int): LocalDateTime? =
         try {
             LocalDateTime.of(year, month, day, hour, minute)
@@ -152,8 +159,11 @@ object TxnTimeResolver {
                 slipDate.toDateTime(slipDate.month)?.let { return ResolvedTime(it, TimeSource.SLIP_TEXT) }
             } else {
                 // C3: ถ้า Tesseract อ่านชื่อเดือนไทยบนสลิปได้ ไม่ต้องเดาเดือนจากเวลาไฟล์
+                // แต่ถ้าเดือนนั้นทำให้วันโอนอยู่ "หลัง" เวลาที่เซฟรูป แปลว่า Tesseract อ่านเดือนผิด (A3.1: เจอ พ.ย. → ธ.ค.)
                 ThaiSlipParser.findThaiMonth(thaiLines)?.let { thaiMonth ->
-                    slipDate.toDateTime(thaiMonth)?.let { return ResolvedTime(it, TimeSource.SLIP_TEXT) }
+                    slipDate.toDateTime(thaiMonth)
+                        ?.takeIf { isPlausible(it, imageTime, now) }
+                        ?.let { return ResolvedTime(it, TimeSource.SLIP_TEXT) }
                 }
                 // ถ้าไม่มีเดือนไทย ค่อยเดาเดือนจากเวลาของรูป (หรือเวลาปัจจุบัน)
                 val reference = imageTime?.dateTime ?: now
@@ -167,7 +177,9 @@ object TxnTimeResolver {
         if (thaiLines.isNotEmpty()) {
             ThaiSlipParser.findThaiSlipDate(thaiLines)?.let { thaiDate ->
                 thaiDate.month?.let { m ->
-                    thaiDate.toDateTime(m)?.let { return ResolvedTime(it, TimeSource.SLIP_TEXT) }
+                    thaiDate.toDateTime(m)
+                        ?.takeIf { isPlausible(it, imageTime, now) }
+                        ?.let { return ResolvedTime(it, TimeSource.SLIP_TEXT) }
                 }
             }
         }

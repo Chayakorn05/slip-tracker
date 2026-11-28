@@ -25,6 +25,15 @@ object SlipParser {
         """(?<![0-9.,])([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{2})?|[0-9]{1,7}\.[0-9]{2})(?![0-9])""",
     )
 
+    /**
+     * ยอดเงินแบบจำนวนเต็มที่ไม่มีทศนิยม เช่นสลิปเป๋าตัง "50 บาท" (A3.1 พบจากสลิปจริง)
+     * ยอมรับเฉพาะเมื่อ "ทั้งบรรทัด" มีแค่ตัวเลขกับคำว่า "บาท" ที่ ML Kit อ่านมั่วเป็นอักษรละติน
+     * (จากสลิปจริง 142 ใบ: Un, Uin, un, uin, unn, uNn, UNn, Unn, um, unm, vnn) จึงไม่จับเลขบัญชีหรือเลขอ้างอิง
+     */
+    private val INTEGER_BAHT_LINE = Regex(
+        """^\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})\s*(?:[uUv](?:[nN]{1,2}|[iI][nN]|[nN][mM]|[mM])|บาท)\s*$""",
+    )
+
     /** ตัวเลขเงินที่เจอ 1 ค่า (หน่วยสตางค์) พร้อมบรรทัดที่มันอยู่ (เก็บบรรทัดไว้เพื่อดูความสูงของตัวอักษร) */
     data class AmountCandidate(
         val satang: Long,
@@ -38,10 +47,17 @@ object SlipParser {
     fun findAmountCandidates(lines: List<OcrLine>): List<AmountCandidate> =
         // flatMap = map แล้วรวมผลหลาย list ให้เป็น list เดียว (เหมือน SelectMany ใน LINQ)
         lines.flatMap { line ->
-            MONEY_REGEX.findAll(line.text).mapNotNull { match ->
+            val withDecimals = MONEY_REGEX.findAll(line.text).mapNotNull { match ->
                 // AmountInput.parse คืน null สำหรับ 0.00 (มักเป็นค่าธรรมเนียม) จึงถูกตัดทิ้งไปด้วย
                 AmountInput.parse(match.value)?.let { satang -> AmountCandidate(satang, line) }
             }.toList()
+            withDecimals.ifEmpty {
+                // ไม่มีตัวเลขแบบมีทศนิยมในบรรทัดนี้ ลองแบบจำนวนเต็ม + "บาท" ทั้งบรรทัด (0 บาท ถูกตัดทิ้งเหมือนกัน)
+                INTEGER_BAHT_LINE.matchEntire(line.text)?.groupValues?.get(1)
+                    ?.let(AmountInput::parse)
+                    ?.let { satang -> listOf(AmountCandidate(satang, line)) }
+                    .orEmpty()
+            }
         }
 
     /**

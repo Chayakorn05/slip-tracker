@@ -188,4 +188,33 @@ class TxnTimeResolverTest {
         )
         assertEquals(ResolvedTime(dt(2026, 11, 20, 19, 43), TimeSource.SLIP_TEXT), result)
     }
+
+    /**
+     * A3.1: Tesseract อ่านชื่อเดือนไทยผิดเป็นเดือนถัดไป (สลิปเป๋าตังจริง 17 พ.ย. แต่ได้ ธ.ค.)
+     * วันโอนจะอยู่หลังเวลาที่เซฟรูปซึ่งเป็นไปไม่ได้ จึงต้องไม่เชื่อเดือนนั้น แล้วเดาเดือนจากเวลาไฟล์แทน
+     */
+    @Test
+    fun `thai month that puts the transfer after the file time is rejected`() {
+        val fileTime = ImageTime(LocalDateTime.of(2026, 11, 17, 13, 20), fromExif = false)
+        val resolved = TxnTimeResolver.resolve(
+            lines = listOf(line("9aaaaaaaaaa 17 a.a. 2569 13:14:52")),
+            imageTime = fileTime,
+            now = LocalDateTime.of(2026, 11, 28, 12, 0),
+            thaiLines = listOf("17 ธ.ค. 2569 13:14:52"),
+        )
+        assertEquals(LocalDateTime.of(2026, 11, 17, 13, 14), resolved.dateTime)
+        assertEquals(TimeSource.SLIP_TEXT_MONTH_GUESSED, resolved.source)
+    }
+
+    @Test
+    fun `thai month in the past is still trusted`() {
+        val resolved = TxnTimeResolver.resolve(
+            lines = listOf(line("9aaaaaaaaaa 17 a.a. 2569 13:14:52")),
+            imageTime = ImageTime(LocalDateTime.of(2026, 11, 28, 9, 0), fromExif = false),
+            now = LocalDateTime.of(2026, 11, 28, 12, 0),
+            thaiLines = listOf("17 ต.ค. 2569 13:14:52"),
+        )
+        assertEquals(LocalDateTime.of(2026, 10, 17, 13, 14), resolved.dateTime)
+        assertEquals(TimeSource.SLIP_TEXT, resolved.source)
+    }
 }
