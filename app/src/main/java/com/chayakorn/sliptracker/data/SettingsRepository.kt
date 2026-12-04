@@ -177,6 +177,18 @@ class SettingsRepository(context: Context) {
         }
     }
 
+    /** เปิดใช้งานการล็อกแอปด้วยลายนิ้วมือหรือรหัสหน้าจอของเครื่อง (F7) ค่าเริ่มต้น = ปิด */
+    val appLockEnabled: Flow<Boolean> = dataStore.data
+        .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+        .map { prefs -> prefs[KEY_APP_LOCK_ENABLED] ?: false }
+
+    /** ตั้งค่าเปิด/ปิดการล็อกแอป (F7) */
+    suspend fun setAppLockEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_APP_LOCK_ENABLED] = enabled
+        }
+    }
+
     private companion object {
         val KEY_MONTHLY_BUDGET = longPreferencesKey("monthly_budget_satang")
         val KEY_OWN_ACCOUNT_NAMES = stringPreferencesKey("own_account_names")
@@ -184,5 +196,6 @@ class SettingsRepository(context: Context) {
         val KEY_LAST_ALBUM_SCAN = longPreferencesKey("last_album_scan_millis")
         val KEY_PENDING_REVIEW_URIS = stringSetPreferencesKey("pending_review_uris")
         val KEY_AUTO_SCAN_ON_OPEN = booleanPreferencesKey("auto_scan_on_open")
+        val KEY_APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
     }
 }

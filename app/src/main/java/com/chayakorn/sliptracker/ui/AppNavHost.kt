@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -68,10 +69,10 @@ private const val RESULT_MESSAGE = "result_message"
 fun AppNavHost(
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
+    navController: NavHostController = rememberNavController(),
     // ViewModel ที่ขอ "นอก" NavHost = ผูกกับ Activity อยู่ได้ตลอดไม่ว่าจะเปลี่ยนไปหน้าไหน
     appViewModel: AppViewModel = hiltViewModel(),
 ) {
-    val navController = rememberNavController()
     // coroutine scope ที่อยู่ตราบเท่าที่ AppNavHost ยังแสดงอยู่ ใช้รอผลของ Snackbar
     val scope = rememberCoroutineScope()
 
