@@ -145,6 +145,7 @@ data class CategoryEntity(
     @PrimaryKey val name: String,
     val sortOrder: Int,
     val isSystem: Boolean,
+    val budgetSatang: Long? = null, // งบรายเดือนหน่วยสตางค์ (F5) null = ยังไม่ตั้ง
 )
 ```
 
@@ -157,8 +158,9 @@ data class CategoryEntity(
 | 2 | B3: `amountSatang INTEGER` (สตางค์, `Long`) เพราะ `Double` บวกทศนิยมแล้วคลาด (0.1 × 10 ≠ 1.0) | `MIGRATION_1_2`: สร้างตารางใหม่ → คัดลอกด้วย `CAST(ROUND(amount * 100) AS INTEGER)` → สลับตาราง → สร้าง index ใหม่ |
 | 3 | A4: `thumbnailFile TEXT` (ชื่อไฟล์รูปย่อ) | `MIGRATION_2_3`: `ALTER TABLE ... ADD COLUMN` (รายการเก่าได้ค่า NULL = ไม่มีรูป) |
 | 4 | F4: ตาราง `categories` (`name`, `sortOrder`, `isSystem`) สำหรับจัดการหมวดเอง (คง `transactions.category` เป็น `String` เดิม) | `MIGRATION_3_4`: สร้างตาราง `categories` → เติมหมวดเริ่มต้น 8 หมวด → ดึงหมวดจากรายการเดิมที่ไม่อยู่ในค่าเริ่มต้นต่อท้าย |
+| 5 | F5: เพิ่มคอลัมน์ `budgetSatang INTEGER` (nullable) ในตาราง `categories` สำหรับงบรายหมวด (เปลี่ยนชื่อหมวดคงงบเดิมอัตโนมัติ / ลบหมวดลบงบตามไม่ย้ายไปหมวดปลายทาง) | `MIGRATION_4_5`: `ALTER TABLE \`categories\` ADD COLUMN \`budgetSatang\` INTEGER` |
 
-- ปัจจุบันฐานข้อมูลเป็น **version 4** (เพิ่มตาราง `categories` ใน F4)
+- ปัจจุบันฐานข้อมูลเป็น **version 5** (เพิ่มคอลัมน์ `budgetSatang` ใน `categories` สำหรับ F5)
 
 - โครงสร้างแต่ละเวอร์ชันอยู่ใน `app/schemas/` (Room Gradle plugin สร้างให้ ต้อง commit)
 - `MigrationTest` ทดสอบด้วย `MigrationTestHelper` และทดสอบอัปเกรดแอปทับข้อมูลจริงบน emulator แล้ว ยอดตรงเดิมทุกรายการ
@@ -212,7 +214,7 @@ ui/      ← AppNavHost, AppViewModel, HomeScreen, HomeViewModel, SlipScreen, Sl
            EditScreen, EditViewModel, SearchScreen, SearchViewModel, CategoryScreen, CategoryViewModel,
            DataScreen, DataViewModel, TransactionForm, BudgetViews, Charts, Common, theme/Theme
 domain/  ← ฟังก์ชันล้วน (ทดสอบบนคอมได้): AmountInput, AutoImportSummary, AutoScanPolicy, BatchSummary,
-           Budget, CategoryRules, CategorySuggester, ChartMath, Csv, ImageSizing, ModelFileCheck,
+           Budget, CategoryBudget, CategoryRules, CategorySuggester, ChartMath, Csv, ImageSizing, ModelFileCheck,
            OcrModels, OtsuThreshold, OwnerNameLearner, SlipAlbumMatcher, SlipKey, SlipParser,
            ThaiDateFormat, ThaiSlipParser, TimeRange, TransactionFilter, TxnTime
 data/    ← AppDatabase, Migrations, TransactionEntity, TransactionDao, TransactionRepository,
@@ -290,6 +292,7 @@ ml/      ← QrReader, TextReader, ThaiTextReader, ImageTimeReader, AlbumSlipSca
 ### ทำแล้วหลัง MVP
 | PR | งาน |
 |---|---|
+| F5 | **งบรายหมวด (`domain/CategoryBudget.kt`, `data/CategoryEntity.kt`, `data/CategoryDao.kt`, `data/CategoryRepository.kt`, `data/Migrations.kt`, `ml/SlipImporter.kt`, `ui/CategoryScreen.kt`, `ui/MonthScreen.kt`, `data/BackupCodec.kt`):** เพิ่มคอลัมน์ `budgetSatang` (nullable) ใน `categories` (Room v5 + `MIGRATION_4_5`) ทำให้เปลี่ยนชื่อหมวดแล้วงบตามไปอัตโนมัติ และลบหมวดแล้วงบถูกลบตามไม่ย้ายไปหมวดปลายทาง / ตั้ง แก้ ลบ งบได้ที่หน้าจัดการหมวด (ห้ามตั้งให้หมวดระบบ) พร้อมคำเตือนแบบไม่บล็อกเมื่อผลรวมเกินงบรวมทั้งเดือน / หน้าสรุปเดือนแสดงส่วน "งบรายหมวด" เรียง OVER → NEAR → UNDER / เตือนหลังบันทึกสลิปเฉพาะหมวดที่มีรายจ่ายในชุดนั้นที่ถึง 80% หรือเกินงบ / สำรองเป็น `category_budgets.txt` (`name<TAB>budgetSatang`) ใน `.zip` (คง `FORMAT_VERSION = 1`) และกู้คืนเฉพาะหมวดที่ยังไม่มีงบ / test: `CategoryBudgetsTest` ใหม่ + เพิ่มใน `CategoryRulesTest`, `BackupCodecTest`, `AutoImportSummaryTest`, `MigrationTest` (4→5), `CategoryDaoTest`, `BackupManagerTest`, `CategoryContentTest` / ผล: unit 245 + instrumented 72 ผ่าน / **ลองบน emulator:** ติดตั้งทับข้อมูลเดิม (DB v4 → v5) ยอด พ.ย. 9,102.50 บาท / 22 รายการเท่าเดิม, ตั้งงบ "อาหาร" 500 + "เดินทาง" 9,000 แล้วหน้าต่างตั้งงบเตือน "รวมงบรายหมวดเกินงบรวมทั้งเดือน 1,500.00 บาท" (งบรวม 8,000), หน้าสรุป พ.ย. แสดง "อาหาร" 94% ใกล้หมดงบ เรียงก่อน "เดินทาง" 15%, เปลี่ยนชื่อหมวดที่มีงบแล้วงบตามไป, ลบแล้วเพิ่มชื่อเดิมกลับมาเป็น "ยังไม่ตั้งงบ", สแกนอัลบั้มเจอสลิปจำลองของผู้รับที่เรียนรู้หมวด "อาหาร" ไว้ → ข้อความสรุปต่อท้าย `ธันวาคม 2569 หมวด "อาหาร" เกินงบแล้ว 33.00 บาท (งบ 500.00 บาท)` (ยอด 533 บาท) โดยไม่เตือนงบรวมที่ยังใช้ 26% / ยังไม่ได้ติดตั้งทับบนมือถือจริง |
 | F4 | **จัดการหมวดเอง (ทางเลือก 2 แบบตาราง: `data/CategoryEntity.kt`, `data/CategoryDao.kt`, `data/CategoryRepository.kt`, `data/Migrations.kt`, `domain/CategoryRules.kt`, `ui/CategoryScreen.kt`, `ui/CategoryViewModel.kt`):** คง `transactions.category` เป็น `String` เดิมและเพิ่มตาราง `categories` (Room v4 + `MIGRATION_3_4` + `AppDatabase.SEED_CALLBACK` เติม 8 หมวดเริ่มต้น และดึงหมวดตกค้างจาก `transactions` เดิมมาต่อท้าย) / เพิ่ม, แก้ชื่อ (อัปเดตทั้ง `categories` และ `transactions` ใน `@Transaction` เดียว), ลบพร้อมย้ายรายการ (รวมถึงรวมหมวด, ค่าเริ่มต้น `ไม่ระบุ`), และเรียงขึ้น-ลงโดย `ไม่ระบุ` อยู่ท้ายสุดและหมวดระบบ (`โอนเข้าบัญชีตัวเอง`, `ไม่ระบุ`) แก้/ลบไม่ได้ / ชิปหมวดในฟอร์ม, หน้า "รอเลือกหมวด", และหน้าค้นหาใช้รายชื่อสดจากฐานข้อมูล / สำรอง `categories.txt` ลง `.zip` (คง `FORMAT_VERSION = 1`) และกู้คืนแบบรวมโดยสร้างหมวดจากรายการที่กู้คืนด้วยสำหรับไฟล์สำรองรุ่นเก่า / สีและไอคอนเลื่อนไปทำทีหลังเพราะกราฟยังใช้สีเดียว / เขียน test (`CategoryRulesTest`, `BackupCodecTest`, `MigrationTest`, `CategoryDaoTest`, `BackupManagerTest`, `CategoryContentTest`, `TransactionFormTest`) / ผล: unit 236 + instrumented 64 ผ่าน / **ลองบน emulator:** ติดตั้งทับข้อมูลเดิม (DB v3 → v4) ยอด พ.ย. 9,102.50 บาท / 22 รายการเท่าเดิม หมวดเริ่มต้นครบพร้อมจำนวนรายการ, เพิ่มหมวด → ย้ายรายการเข้า → เปลี่ยนชื่อแล้วรายการเปลี่ยนตาม → ลบพร้อมย้ายไป "อาหาร" ยอดกลับครบ, เรียงลำดับแล้วชิปในหน้าเลือกหมวดเรียงตาม, ชื่อซ้ำกดบันทึกไม่ได้ / ยังไม่ได้ติดตั้งทับบนมือถือจริง |
 | F3 | **สแกนสลิปใหม่อัตโนมัติตอนเปิดแอป (`domain/AutoScanPolicy.kt`, `ui/HomeViewModel.kt`, `ui/HomeScreen.kt`, `data/SettingsRepository.kt`, `ui/DataScreen.kt`, `ui/DataViewModel.kt`):** เมื่อหน้าแรกเข้าสู่ `ON_START` และได้รับสิทธิ์อ่านรูปแล้ว จะสแกนอัลบั้มธนาคารด้วย pipeline เดิมโดยไม่ขอสิทธิ์เพิ่ม และเว้นระยะอย่างน้อย 10 นาที (เก็บเวลาสแกนอัตโนมัติล่าสุดในหน่วยความจำเพื่อให้เปิดโปรเซสใหม่สแกนได้ทันที) / เงียบเมื่อไม่พบสลิปใหม่หรือเกิดข้อผิดพลาด แสดงสรุปเฉพาะเมื่อพบสลิปใหม่ / เพิ่มสวิตช์เปิด-ปิดในหน้า "ข้อมูล" (ค่าเริ่มต้น = เปิด) (กดได้ทั้งแถว TalkBack อ่านเป็นสวิตช์) / กดสแกนเองก็นับเป็นรอบล่าสุด ไม่สแกนอัตโนมัติซ้ำใน 10 นาที / test: `AutoScanPolicyTest` 8 ข้อ, unit 226 + instrumented 49 ผ่าน / **ลองบน emulator ด้วยสลิปจำลอง:** เปิดแอปใหม่ → บันทึกสลิปใหม่ให้เองพร้อมข้อความสรุป, สลับแอป/เปลี่ยนหน้าภายใน 10 นาที → ไม่สแกนซ้ำ, ปิดสวิตช์ → ไม่สแกน, ไม่มีสิทธิ์อ่านรูป → ไม่สแกนและไม่ถามสิทธิ์, เปิดกลับ/ให้สิทธิ์คืน → สแกนตามปกติ / ยังไม่ได้ลองบนมือถือจริง |
 | test ไม่ลบข้อมูลจริง | **แก้ test ที่ลบข้อมูลจริงของแอป:** `BackupManagerTest` และ `ThumbnailRepositoryTest` ลบโฟลเดอร์ `filesDir/thumbnails` ของแอปจริงทุกครั้งที่รัน (เจอตอนลองบน emulator: รายการที่บันทึกแล้วขึ้น "ไม่มีรูปสลิป") และ `BackupManagerTest` ล้างงบรายเดือนจริง → `ThumbnailStore` รับโฟลเดอร์จาก constructor ได้ (ค่าเริ่มต้นเหมือนเดิม) ให้ test ใช้โฟลเดอร์ใน `cacheDir` ของตัวเอง และจำงบเดิมไว้คืนหลัง test / ตรวจแล้ว: ไฟล์ในโฟลเดอร์รูปย่อจริงและงบ 8,000 บาทยังอยู่หลังรัน test ครบ 49 ข้อ |

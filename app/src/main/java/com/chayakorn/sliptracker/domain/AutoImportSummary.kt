@@ -28,6 +28,8 @@ sealed interface AutoImportOutcome {
  * - นับแยกสลิปที่บันทึกแล้ว, สลิปที่ยังเป็น [UNCATEGORIZED] ("รอเลือกหมวด"), ซ้ำ, และอ่านยอดไม่ได้
  * - เก็บเฉพาะเดือนที่มีรายการ "รายจ่าย" ([isSpending] == true) เพื่อเตือนงบตอนจบ
  *   รายการ "โอนเข้าบัญชีตัวเอง" จะไม่ถูกใส่ใน [spendingMonths] จึงไม่กระตุ้นการเตือนงบ
+ * - เก็บเฉพาะหมวดรายจ่ายจริงแยกตามเดือนใน [spendingCategoriesByMonth] (ไม่รวม [OWN_TRANSFER] และ [UNCATEGORIZED])
+ *   สำหรับเตือนงบรายหมวด (F5)
  */
 data class AutoImportSummary(
     val saved: Int = 0,
@@ -38,15 +40,25 @@ data class AutoImportSummary(
     val failed: Int = 0,
     val skipped: Int = 0,
     val spendingMonths: Set<YearMonth> = emptySet(),
+    val spendingCategoriesByMonth: Map<YearMonth, Set<String>> = emptyMap(),
     val remainingCapCount: Int = 0,
     val hasMoreCandidates: Boolean = false,
 ) {
-    fun withSaved(amountSatang: Long, category: String, txnMonth: YearMonth): AutoImportSummary = copy(
-        saved = saved + 1,
-        savedTotalSatang = savedTotalSatang + amountSatang,
-        uncategorized = uncategorized + if (category == UNCATEGORIZED) 1 else 0,
-        spendingMonths = if (isSpending(category)) spendingMonths + txnMonth else spendingMonths,
-    )
+    fun withSaved(amountSatang: Long, category: String, txnMonth: YearMonth): AutoImportSummary {
+        val updatedCategoriesByMonth = if (isSpending(category) && category != UNCATEGORIZED) {
+            val existing = spendingCategoriesByMonth[txnMonth].orEmpty()
+            spendingCategoriesByMonth + (txnMonth to (existing + category))
+        } else {
+            spendingCategoriesByMonth
+        }
+        return copy(
+            saved = saved + 1,
+            savedTotalSatang = savedTotalSatang + amountSatang,
+            uncategorized = uncategorized + if (category == UNCATEGORIZED) 1 else 0,
+            spendingMonths = if (isSpending(category)) spendingMonths + txnMonth else spendingMonths,
+            spendingCategoriesByMonth = updatedCategoriesByMonth,
+        )
+    }
 
     fun withDuplicate(): AutoImportSummary = copy(duplicates = duplicates + 1)
 

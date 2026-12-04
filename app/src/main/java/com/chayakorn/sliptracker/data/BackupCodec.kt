@@ -2,6 +2,7 @@ package com.chayakorn.sliptracker.data
 
 import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.Csv
+import com.chayakorn.sliptracker.domain.DefaultCategories
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -78,6 +79,46 @@ object BackupCodec {
             .filter { it.isNotEmpty() }
             .distinct()
             .toList()
+
+    /**
+     * เขียนงบรายหมวดในรูปแบบ `ชื่อหมวด<TAB>budgetSatang` ทีละบรรทัด (UTF-8) สำหรับ category_budgets.txt (F5)
+     * ใส่เฉพาะหมวดที่ไม่ใช่หมวดระบบและตั้งงบ > 0 (ไม่แก้รูปแบบ categories.txt เพื่อความเข้ากันได้กับรุ่นเก่า)
+     */
+    fun encodeCategoryBudgets(budgets: Map<String, Long>): String = buildString {
+        budgets.forEach { (rawName, satang) ->
+            val name = rawName.trim()
+            if (name.isNotEmpty() &&
+                '\t' !in name &&
+                '\n' !in name &&
+                '\r' !in name &&
+                name !in DefaultCategories.SYSTEM_NAMES &&
+                satang > 0L
+            ) {
+                append(name)
+                append('\t')
+                appendLine(satang)
+            }
+        }
+    }
+
+    /**
+     * อ่านงบรายหมวดจาก category_budgets.txt (รูปแบบ `ชื่อหมวด<TAB>budgetSatang`) (F5)
+     * ข้ามบรรทัดว่าง, บรรทัดที่ผิดรูปแบบ, หมวดระบบ, และงบที่ไม่มากกว่า 0
+     */
+    fun decodeCategoryBudgets(text: String): Map<String, Long> = buildMap {
+        text.removePrefix(BOM)
+            .lineSequence()
+            .forEach { rawLine ->
+                val line = rawLine.trimEnd('\r')
+                if (line.isBlank()) return@forEach
+                val parts = line.split('\t')
+                if (parts.size != 2) return@forEach
+                val name = parts[0].trim()
+                val satang = parts[1].trim().toLongOrNull() ?: return@forEach
+                if (name.isEmpty() || name in DefaultCategories.SYSTEM_NAMES || satang <= 0L) return@forEach
+                put(name, satang)
+            }
+    }
 
     /**
      * คอลัมน์ของไฟล์สำรอง ไม่มี id (ให้ฐานข้อมูลสร้างใหม่ตอนกู้คืน)

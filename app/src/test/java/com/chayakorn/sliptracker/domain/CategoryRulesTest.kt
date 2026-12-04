@@ -18,6 +18,14 @@ class CategoryRulesTest {
     }
 
     @Test
+    fun `tab and newline characters are rejected`() {
+        assertNotNull(CategoryRules.validateName("อาหาร\tพิเศษ", existing))
+        assertNotNull(CategoryRules.validateName("อาหาร\nพิเศษ", existing))
+        assertNotNull(CategoryRules.validateName("อาหาร\rพิเศษ", existing))
+        assertNotNull(CategoryRules.validateName("อาหาร\r\n", existing))
+    }
+
+    @Test
     fun `name longer than 30 chars is rejected while 30 chars is allowed`() {
         val thirty = "ก".repeat(CategoryRules.MAX_NAME_LENGTH)
         assertNull(CategoryRules.validateName("  $thirty  ", existing))

@@ -7,11 +7,13 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.chayakorn.sliptracker.domain.DefaultCategories
+import com.chayakorn.sliptracker.domain.OWN_TRANSFER
 import com.chayakorn.sliptracker.domain.UNCATEGORIZED
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -256,5 +258,71 @@ class BackupManagerTest {
         assertNotNull(coffee)
         assertEquals(false, coffee!!.isSystem)
         assertEquals(UNCATEGORIZED, categories.last().name)
+    }
+
+    @Test
+    fun backupThenRestore_bringsBackCategoryBudgets() = runBlocking<Unit> {
+        categoryRepository.add("กาแฟ")
+        categoryRepository.setBudget("อาหาร", 300_000L)
+        categoryRepository.setBudget("กาแฟ", 150_000L)
+        repository.add(TransactionEntity(slipKey = "qr:CATBUD1", txnTime = 1_000, amountSatang = 5_000, category = "กาแฟ"))
+
+        manager.backup(Uri.fromFile(backupFile))
+
+        freshDatabase()
+        val result = manager.restore(Uri.fromFile(backupFile))
+        assertEquals(1, result.added)
+
+        val byName = categoryRepository.getAll().associateBy { it.name }
+        assertEquals(300_000L, byName["อาหาร"]?.budgetSatang)
+        assertEquals(150_000L, byName["กาแฟ"]?.budgetSatang)
+        assertNull(byName["เดินทาง"]?.budgetSatang)
+    }
+
+    @Test
+    fun restore_doesNotOverwriteExistingCategoryBudget_andIgnoresUnknownOrSystemEntries() = runBlocking<Unit> {
+        categoryRepository.add("กาแฟ")
+        categoryRepository.setBudget("อาหาร", 300_000L)
+        categoryRepository.setBudget("กาแฟ", 150_000L)
+        manager.backup(Uri.fromFile(backupFile))
+
+        // เครื่องปัจจุบันตั้งงบหมวด "อาหาร" ไว้แล้ว (500,000) แต่ "กาแฟ" ยังไม่ได้ตั้งงบ
+        freshDatabase()
+        categoryRepository.add("กาแฟ")
+        categoryRepository.setBudget("อาหาร", 500_000L)
+
+        manager.restore(Uri.fromFile(backupFile))
+
+        val byName = categoryRepository.getAll().associateBy { it.name }
+        assertEquals(500_000L, byName["อาหาร"]?.budgetSatang)
+        assertEquals(150_000L, byName["กาแฟ"]?.budgetSatang)
+
+        // ทดสอบไฟล์สำรองที่มีหมวดไม่รู้จัก, หมวดระบบ, และบรรทัดผิดรูปแบบใน category_budgets.txt
+        ZipOutputStream(backupFile.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("slip-tracker-backup.txt"))
+            zip.write("app=Slip Tracker\nformat=1\ncount=0\n".toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("transactions.csv"))
+            zip.write(BackupCodec.encodeBackup(emptyList()).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("category_budgets.txt"))
+            zip.write(
+                (
+                    "ไม่มีหมวดนี้\t100000\n" +
+                        "$OWN_TRANSFER\t200000\n" +
+                        "$UNCATEGORIZED\t300000\n" +
+                        "badline\n" +
+                        "เดินทาง\t250000\n"
+                    ).toByteArray(Charsets.UTF_8),
+            )
+            zip.closeEntry()
+        }
+
+        manager.restore(Uri.fromFile(backupFile))
+        val after = categoryRepository.getAll().associateBy { it.name }
+        assertNull(after["ไม่มีหมวดนี้"])
+        assertNull(after[OWN_TRANSFER]?.budgetSatang)
+        assertNull(after[UNCATEGORIZED]?.budgetSatang)
+        assertEquals(250_000L, after["เดินทาง"]?.budgetSatang)
     }
 }

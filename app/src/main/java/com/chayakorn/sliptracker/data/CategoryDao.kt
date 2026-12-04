@@ -43,17 +43,23 @@ interface CategoryDao {
     @Query("UPDATE transactions SET category = :newName WHERE category = :oldName")
     suspend fun updateTransactionsCategory(oldName: String, newName: String)
 
-    /** เปลี่ยนชื่อหมวดใน categories และทุกรายการใน transactions ภายใน database transaction เดียว */
+    /** เปลี่ยนชื่อหมวดใน categories และทุกรายการใน transactions ภายใน database transaction เดียว
+     *  (คอลัมน์ budgetSatang อยู่บนแถวเดิม จึงติดไปกับชื่อใหม่อัตโนมัติ) */
     @Transaction
     suspend fun rename(oldName: String, newName: String) {
         updateCategoryName(oldName, newName)
         updateTransactionsCategory(oldName, newName)
     }
 
+    /** ตั้งหรือลบงบรายเดือนของหมวด (null = ลบงบ) (F5) */
+    @Query("UPDATE categories SET budgetSatang = :budget WHERE name = :name")
+    suspend fun setBudget(name: String, budget: Long?)
+
     @Query("DELETE FROM categories WHERE name = :name")
     suspend fun deleteCategoryByName(name: String): Int
 
-    /** ย้ายรายการทั้งหมดของหมวด [name] ไป [moveTo] แล้วลบหมวด [name] ใน transaction เดียว */
+    /** ย้ายรายการทั้งหมดของหมวด [name] ไป [moveTo] แล้วลบหมวด [name] ใน transaction เดียว
+     *  (งบของหมวดที่ถูกลบจะหายไปพร้อมแถว ไม่ย้ายไปหมวดปลายทาง) */
     @Transaction
     suspend fun deleteAndMove(name: String, moveTo: String) {
         updateTransactionsCategory(name, moveTo)

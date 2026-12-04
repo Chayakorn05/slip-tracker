@@ -2,12 +2,15 @@ package com.chayakorn.sliptracker.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.chayakorn.sliptracker.data.CategoryRepository
 import com.chayakorn.sliptracker.data.CategoryTotal
 import com.chayakorn.sliptracker.data.DailyTotal
 import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.BudgetStatus
+import com.chayakorn.sliptracker.domain.CategoryBudgetStatus
+import com.chayakorn.sliptracker.domain.CategoryBudgets
 import com.chayakorn.sliptracker.domain.ChartMath
 import com.chayakorn.sliptracker.domain.TimeRange
 import com.chayakorn.sliptracker.domain.isSpending
@@ -32,6 +35,7 @@ data class MonthUiState(
     val categoryTotals: List<CategoryTotal>,  // จาก SQL GROUP BY หมวด (ทุกหมวด รวมโอนเข้าบัญชีตัวเอง)
     val items: List<TransactionEntity>,       // ทุกรายการของเดือน (ไว้แสดงใต้หัวข้อแต่ละวัน)
     val budgetSatang: Long? = null,           // งบต่อเดือน (C6) null = ยังไม่ได้ตั้ง
+    val categoryBudgets: Map<String, Long> = emptyMap(),  // งบรายหมวด (F5)
 ) {
     /** หมวดที่นับเป็นรายจ่าย (เรียงมากไปน้อยจาก SQL อยู่แล้ว) */
     val spendingCategories: List<CategoryTotal> get() = categoryTotals.filter { isSpending(it.category) }
@@ -58,6 +62,13 @@ data class MonthUiState(
     /** สถานะงบของเดือนนี้ null = ยังไม่ได้ตั้งงบ */
     val budget: BudgetStatus? get() = BudgetStatus.of(totalSatang, budgetSatang)
 
+    /** สถานะงบรายหมวดของเดือนนี้ เรียง OVER → NEAR → UNDER (F5) */
+    val categoryBudgetStatuses: List<CategoryBudgetStatus>
+        get() = CategoryBudgets.statuses(
+            budgets = categoryBudgets,
+            spentByCategory = categoryTotals.associate { it.category to it.totalSatang },
+        )
+
     /**
      * จัดกลุ่มรายการตามวัน key = "2026-11-21" (ตรงกับ DailyTotal.day ที่ SQL สร้าง)
      * groupBy = แบ่ง list เป็น Map ตาม key (เหมือน GroupBy ใน LINQ) และลำดับในแต่ละกลุ่มยังเหมือนเดิม
@@ -78,6 +89,7 @@ data class MonthUiState(
 class MonthViewModel @Inject constructor(
     private val repository: TransactionRepository,
     private val settings: SettingsRepository,
+    private val categoryRepository: CategoryRepository,
 ) : ViewModel() {
 
     /** เดือนที่กำลังดู เริ่มที่เดือนปัจจุบัน (อยู่ใน ViewModel จึงไม่หายตอนหมุนจอ) */
@@ -85,8 +97,8 @@ class MonthViewModel @Inject constructor(
 
     /**
      * เดือนเปลี่ยน → flatMapLatest สลับไปฟัง query ของเดือนใหม่
-     * combine = รวม Flow 3 ตัวเป็นตัวเดียว ทุกครั้งที่ตัวไหนส่งค่าใหม่ จะได้ MonthUiState ก้อนใหม่
-     * (ทั้ง 3 query มาจากตารางเดียวกัน แก้/ลบรายการแล้วทุกส่วนบนจออัปเดตพร้อมกัน)
+     * combine = รวม Flow 5 ตัวเป็นตัวเดียว ทุกครั้งที่ตัวไหนส่งค่าใหม่ จะได้ MonthUiState ก้อนใหม่
+     * (query จาก Room และค่าตั้งค่างบ แก้/ลบรายการหรือแก้งบแล้วทุกส่วนบนจออัปเดตพร้อมกัน)
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<MonthUiState?> = selectedMonth
@@ -97,8 +109,9 @@ class MonthViewModel @Inject constructor(
                 repository.observeCategoryTotals(range),
                 repository.observeRange(range),
                 settings.monthlyBudgetSatang,
-            ) { daily, categories, items, budget ->
-                MonthUiState(month, daily, categories, items, budget)
+                categoryRepository.observeBudgets(),
+            ) { daily, categories, items, budget, catBudgets ->
+                MonthUiState(month, daily, categories, items, budget, catBudgets)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

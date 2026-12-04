@@ -233,7 +233,7 @@ class HomeViewModel @Inject constructor(
                     settings.setLastAlbumScanMillis(scanResult.nextScanMillis)
                 }
 
-                val alerts = slipImporter.budgetAlerts(summary.spendingMonths)
+                val alerts = slipImporter.budgetAlerts(summary.spendingMonths, summary.spendingCategoriesByMonth)
                 val summaryLine = summary.toMessage(initialSkippedDuplicates = scanResult.skippedDuplicates)
                 val fullMessage = (listOf(summaryLine) + alerts).joinToString("\n")
 

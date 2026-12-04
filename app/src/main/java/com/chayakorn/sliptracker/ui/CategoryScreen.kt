@@ -40,6 +40,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.chayakorn.sliptracker.domain.AmountInput
+import com.chayakorn.sliptracker.domain.BudgetStatus
+import com.chayakorn.sliptracker.domain.CategoryBudgets
 import com.chayakorn.sliptracker.domain.CategoryRules
 import com.chayakorn.sliptracker.domain.OWN_TRANSFER
 import com.chayakorn.sliptracker.domain.UNCATEGORIZED
@@ -64,6 +67,7 @@ fun CategoryScreen(
         onDeleteCategory = viewModel::deleteCategory,
         onMoveUp = viewModel::moveUp,
         onMoveDown = viewModel::moveDown,
+        onSetBudget = viewModel::setBudget,
         onDismissError = viewModel::dismissError,
         modifier = modifier,
     )
@@ -82,15 +86,18 @@ fun CategoryContent(
     onMoveUp: (String) -> Unit,
     onMoveDown: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onSetBudget: (name: String, budgetSatang: Long?) -> Unit = { _, _ -> },
     onDismissError: () -> Unit = {},
 ) {
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var renamingFrom by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingName by rememberSaveable { mutableStateOf<String?>(null) }
+    var budgetEditingName by rememberSaveable { mutableStateOf<String?>(null) }
 
     val existingNames = state.items.map { it.name }
     val deletingItem = deletingName?.let { name -> state.items.firstOrNull { it.name == name } }
     val renamingTarget = renamingFrom?.takeIf { it in existingNames }
+    val budgetEditingItem = budgetEditingName?.let { name -> state.items.firstOrNull { it.name == name && it.canEdit } }
 
     Column(
         modifier = modifier
@@ -166,6 +173,7 @@ fun CategoryContent(
                         canMoveDown = !item.isUncategorized && movableIndex in 0 until movableNames.lastIndex,
                         onMoveUp = { onMoveUp(item.name) },
                         onMoveDown = { onMoveDown(item.name) },
+                        onBudgetClick = { budgetEditingName = item.name },
                         onRenameClick = { renamingFrom = item.name },
                         onDeleteClick = { deletingName = item.name },
                     )
@@ -217,6 +225,32 @@ fun CategoryContent(
             onDismiss = { deletingName = null },
         )
     }
+
+    if (budgetEditingItem != null) {
+        val currentBudgets = state.items
+            .mapNotNull { item ->
+                item.budgetSatang?.takeIf { it > 0L && item.canEdit }?.let { item.name to it }
+            }
+            .toMap()
+        BudgetDialog(
+            currentSatang = budgetEditingItem.budgetSatang?.takeIf { it > 0L },
+            title = "งบหมวด \"${budgetEditingItem.name}\"",
+            description = "ใช้กับทุกเดือน แอปจะเตือนหลังบันทึกสลิปเมื่อใช้ถึง ${BudgetStatus.NEAR_PERCENT}% และเมื่อเกินงบ",
+            warningMessage = { newSatang ->
+                val excess = CategoryBudgets.sumExceedsTotal(
+                    categoryBudgets = currentBudgets + (budgetEditingItem.name to newSatang),
+                    totalBudgetSatang = state.totalBudgetSatang,
+                )
+                excess?.let { "รวมงบรายหมวดเกินงบรวมทั้งเดือน ${AmountInput.formatForDisplay(it)} บาท" }
+            },
+            onSave = { satang ->
+                val name = budgetEditingItem.name
+                budgetEditingName = null
+                onSetBudget(name, satang)
+            },
+            onDismiss = { budgetEditingName = null },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -227,6 +261,7 @@ private fun CategoryRow(
     canMoveDown: Boolean,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
+    onBudgetClick: () -> Unit,
     onRenameClick: () -> Unit,
     onDeleteClick: () -> Unit,
 ) {
@@ -261,6 +296,19 @@ private fun CategoryRow(
             }
         }
 
+        if (item.canEdit) {
+            val budget = item.budgetSatang?.takeIf { it > 0L }
+            Text(
+                text = if (budget != null) {
+                    "งบ ${AmountInput.formatForDisplay(budget)} บาท/เดือน"
+                } else {
+                    "ยังไม่ตั้งงบ"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         if (!item.isUncategorized || item.canEdit) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -283,6 +331,15 @@ private fun CategoryRow(
                     }
                 }
                 if (item.canEdit) {
+                    val hasBudget = (item.budgetSatang ?: 0L) > 0L
+                    TextButton(
+                        onClick = onBudgetClick,
+                        modifier = Modifier.semantics {
+                            contentDescription = if (hasBudget) "แก้งบหมวด ${item.name}" else "ตั้งงบหมวด ${item.name}"
+                        },
+                    ) {
+                        Text(if (hasBudget) "แก้งบ" else "ตั้งงบ")
+                    }
                     TextButton(
                         onClick = onRenameClick,
                         modifier = Modifier.semantics { contentDescription = "แก้ชื่อหมวด ${item.name}" },
@@ -437,8 +494,9 @@ private fun CategoryContentPreview() {
         CategoryContent(
             state = CategoryUiState(
                 isLoading = false,
+                totalBudgetSatang = 1_000_000L,
                 items = listOf(
-                    CategoryItemUi("อาหาร", isSystem = false, transactionCount = 12),
+                    CategoryItemUi("อาหาร", isSystem = false, transactionCount = 12, budgetSatang = 300_000L),
                     CategoryItemUi("กาแฟ", isSystem = false, transactionCount = 4),
                     CategoryItemUi(OWN_TRANSFER, isSystem = true, transactionCount = 2),
                     CategoryItemUi(UNCATEGORIZED, isSystem = true, transactionCount = 1),

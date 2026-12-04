@@ -2,11 +2,13 @@ package com.chayakorn.sliptracker.ml
 
 import android.content.Context
 import android.net.Uri
+import com.chayakorn.sliptracker.data.CategoryRepository
 import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.AutoImportOutcome
 import com.chayakorn.sliptracker.domain.BudgetAlertFormatter
+import com.chayakorn.sliptracker.domain.CategoryBudgets
 import com.chayakorn.sliptracker.domain.CategorySuggester
 import com.chayakorn.sliptracker.domain.CategorySuggestion
 import com.chayakorn.sliptracker.domain.ImageTime
@@ -47,6 +49,7 @@ class SlipImporter @Inject constructor(
     @param:ApplicationContext private val appContext: Context,
     private val repository: TransactionRepository,
     private val settings: SettingsRepository,
+    private val categoryRepository: CategoryRepository,
 ) {
 
     /** ผลของการนำเข้าสลิป 1 ใบแบบอัตโนมัติ */
@@ -235,21 +238,56 @@ class SlipImporter @Inject constructor(
     }
 
     /**
-     * เช็กงบของทุกเดือนที่มีรายจ่ายในชุดนี้ (C6 + E1)
+     * เช็กงบของทุกเดือนที่มีรายจ่ายในชุดนี้ ทั้งงบรวมทั้งเดือน (C6 + E1) และงบรายหมวด (F5)
+     * แสดงคำเตือนงบรวมก่อน แล้วตามด้วยคำเตือนงบรายหมวดของแต่ละเดือน (เฉพาะหมวดที่มีรายจ่ายในชุดนี้)
      * ถ้าอ่านงบหรือยอดไม่ได้ให้ข้าม เพื่อไม่ให้กระทบผลบันทึกที่สำเร็จแล้ว
      */
-    suspend fun budgetAlerts(spendingMonths: Set<YearMonth>): List<String> {
-        if (spendingMonths.isEmpty()) return emptyList()
-        val budget = attempt { settings.monthlyBudgetSatang.first() }.getOrNull() ?: return emptyList()
+    suspend fun budgetAlerts(
+        spendingMonths: Set<YearMonth>,
+        spendingCategoriesByMonth: Map<YearMonth, Set<String>> = emptyMap(),
+    ): List<String> {
+        if (spendingMonths.isEmpty() && spendingCategoriesByMonth.isEmpty()) return emptyList()
         val zone = ZoneId.systemDefault()
-        val spentByMonth = buildMap {
-            for (month in spendingMonths) {
-                attempt { repository.total(TimeRange.ofMonth(month, zone)) }
-                    .getOrNull()
-                    ?.let { put(month, it) }
+
+        val totalAlerts = if (spendingMonths.isNotEmpty()) {
+            val budget = attempt { settings.monthlyBudgetSatang.first() }.getOrNull()
+            if (budget != null && budget > 0L) {
+                val spentByMonth = buildMap {
+                    for (month in spendingMonths) {
+                        attempt { repository.total(TimeRange.ofMonth(month, zone)) }
+                            .getOrNull()
+                            ?.let { put(month, it) }
+                    }
+                }
+                BudgetAlertFormatter.format(spendingMonths, budget, spentByMonth)
+            } else {
+                emptyList()
             }
+        } else {
+            emptyList()
         }
-        return BudgetAlertFormatter.format(spendingMonths, budget, spentByMonth)
+
+        val categoryAlerts = if (spendingCategoriesByMonth.isNotEmpty()) {
+            val categoryBudgets = attempt { categoryRepository.observeBudgets().first() }.getOrNull().orEmpty()
+            if (categoryBudgets.isNotEmpty()) {
+                buildList {
+                    for (month in spendingCategoriesByMonth.keys.sorted()) {
+                        val touched = spendingCategoriesByMonth[month].orEmpty()
+                        if (touched.none { it in categoryBudgets }) continue
+                        val totals = attempt { repository.categoryTotals(TimeRange.ofMonth(month, zone)) }
+                            .getOrNull() ?: continue
+                        val spentByCategory = totals.associate { it.category to it.totalSatang }
+                        addAll(CategoryBudgets.alerts(month, categoryBudgets, spentByCategory, touched))
+                    }
+                }
+            } else {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+
+        return totalAlerts + categoryAlerts
     }
 
     /**

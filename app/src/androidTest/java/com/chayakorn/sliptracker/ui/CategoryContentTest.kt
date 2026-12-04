@@ -213,4 +213,84 @@ class CategoryContentTest {
 
         assertEquals("อาหาร" to "ของกิน", renamed)
     }
+
+    @Test
+    fun budgetLineShowsAndSetBudgetOpensDialogWithExceedWarning_andSystemCategoryHasNoBudgetButton() {
+        var budgetSaved: Pair<String, Long?>? = null
+        val items = listOf(
+            CategoryItemUi("อาหาร", isSystem = false, transactionCount = 5, budgetSatang = null),
+            CategoryItemUi("กาแฟ", isSystem = false, transactionCount = 2, budgetSatang = 300_000L),
+            CategoryItemUi(OWN_TRANSFER, isSystem = true, transactionCount = 1, budgetSatang = null),
+            CategoryItemUi(UNCATEGORIZED, isSystem = true, transactionCount = 0, budgetSatang = null),
+        )
+
+        composeRule.setContent {
+            SlipTrackerTheme {
+                CategoryContent(
+                    state = CategoryUiState(
+                        isLoading = false,
+                        items = items,
+                        totalBudgetSatang = 500_000L,
+                    ),
+                    onBack = {},
+                    onAddCategory = {},
+                    onRenameCategory = { _, _ -> },
+                    onDeleteCategory = { _, _ -> },
+                    onMoveUp = {},
+                    onMoveDown = {},
+                    onSetBudget = { name, satang -> budgetSaved = name to satang },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("ยังไม่ตั้งงบ").assertIsDisplayed()
+        composeRule.onNodeWithText("งบ 3,000.00 บาท/เดือน").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("ตั้งงบหมวด อาหาร").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("แก้งบหมวด กาแฟ").assertIsDisplayed()
+
+        // หมวดระบบต้องไม่มีปุ่มตั้งงบ
+        composeRule.onNodeWithContentDescription("ตั้งงบหมวด $OWN_TRANSFER").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("แก้งบหมวด $OWN_TRANSFER").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("ตั้งงบหมวด $UNCATEGORIZED").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("แก้งบหมวด $UNCATEGORIZED").assertDoesNotExist()
+
+        // กด "ตั้งงบ" ของหมวดอาหาร แล้วกรอก 2,500 → รวมกับกาแฟ 3,000 = 5,500 เกินงบรวม 5,000 อยู่ 500 บาท (เตือนแต่ไม่บล็อก)
+        composeRule.onNodeWithContentDescription("ตั้งงบหมวด อาหาร").performClick()
+        composeRule.onNodeWithText("งบหมวด \"อาหาร\"").assertIsDisplayed()
+        composeRule.onNode(hasSetTextAction()).performTextInput("2500")
+        composeRule.onNodeWithText("รวมงบรายหมวดเกินงบรวมทั้งเดือน 500.00 บาท").assertIsDisplayed()
+        composeRule.onNodeWithText("บันทึก").assertIsEnabled().performClick()
+
+        assertEquals("อาหาร" to 250_000L, budgetSaved)
+    }
+
+    @Test
+    fun editExistingCategoryBudget_prefillsAmountAndAllowsDelete() {
+        var budgetSaved: Pair<String, Long?>? = "กาแฟ" to 999L
+        val items = listOf(
+            CategoryItemUi("กาแฟ", isSystem = false, transactionCount = 2, budgetSatang = 300_000L),
+            CategoryItemUi(UNCATEGORIZED, isSystem = true, transactionCount = 0),
+        )
+
+        composeRule.setContent {
+            SlipTrackerTheme {
+                CategoryContent(
+                    state = CategoryUiState(isLoading = false, items = items),
+                    onBack = {},
+                    onAddCategory = {},
+                    onRenameCategory = { _, _ -> },
+                    onDeleteCategory = { _, _ -> },
+                    onMoveUp = {},
+                    onMoveDown = {},
+                    onSetBudget = { name, satang -> budgetSaved = name to satang },
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("แก้งบหมวด กาแฟ").performClick()
+        composeRule.onNodeWithText("3000.00").assertIsDisplayed()
+        composeRule.onNodeWithText("ลบงบ").assertIsDisplayed().performClick()
+
+        assertEquals("กาแฟ" to null, budgetSaved)
+    }
 }

@@ -3,6 +3,7 @@ package com.chayakorn.sliptracker.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.chayakorn.sliptracker.data.CategoryRepository
+import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.domain.CategoryRules
 import com.chayakorn.sliptracker.domain.UNCATEGORIZED
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -15,11 +16,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** ข้อมูล 1 หมวดสำหรับแสดงในหน้าจัดการหมวด (F4) */
+/** ข้อมูล 1 หมวดสำหรับแสดงในหน้าจัดการหมวด (F4, ขยายงบรายหมวดใน F5) */
 data class CategoryItemUi(
     val name: String,
     val isSystem: Boolean,
     val transactionCount: Int,
+    val budgetSatang: Long? = null,
 ) {
     val isUncategorized: Boolean get() = name == UNCATEGORIZED
     val canEdit: Boolean get() = !isSystem && CategoryRules.canEdit(name)
@@ -29,16 +31,18 @@ data class CategoryItemUi(
 data class CategoryUiState(
     val isLoading: Boolean = true,
     val items: List<CategoryItemUi> = emptyList(),
+    val totalBudgetSatang: Long? = null,
     val errorMessage: String? = null,
 )
 
 /**
- * ViewModel ของหน้า "จัดการหมวด" (F4):
- * รวมรายชื่อหมวดจากตาราง `categories` กับจำนวนรายการในแต่ละหมวด แล้วส่งงานแก้ไขกลับไปที่ [CategoryRepository]
+ * ViewModel ของหน้า "จัดการหมวด" (F4 + F5):
+ * รวมรายชื่อหมวดจากตาราง `categories`, จำนวนรายการ, และงบรวมทั้งเดือน แล้วส่งงานแก้ไขกลับไปที่ [CategoryRepository]
  */
 @HiltViewModel
 class CategoryViewModel @Inject constructor(
     private val categoryRepository: CategoryRepository,
+    settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
     private val _errorMessage = MutableStateFlow<String?>(null)
@@ -46,8 +50,9 @@ class CategoryViewModel @Inject constructor(
     val uiState: StateFlow<CategoryUiState> = combine(
         categoryRepository.observeCategories(),
         categoryRepository.observeCounts(),
+        settingsRepository.monthlyBudgetSatang,
         _errorMessage,
-    ) { categories, counts, error ->
+    ) { categories, counts, totalBudget, error ->
         CategoryUiState(
             isLoading = false,
             items = categories.map { entity ->
@@ -55,8 +60,10 @@ class CategoryViewModel @Inject constructor(
                     name = entity.name,
                     isSystem = entity.isSystem,
                     transactionCount = counts[entity.name] ?: 0,
+                    budgetSatang = entity.budgetSatang?.takeIf { it > 0L },
                 )
             },
+            totalBudgetSatang = totalBudget,
             errorMessage = error,
         )
     }.stateIn(
@@ -83,6 +90,10 @@ class CategoryViewModel @Inject constructor(
 
     fun moveDown(name: String) = runAction {
         categoryRepository.moveDown(name)
+    }
+
+    fun setBudget(name: String, budgetSatang: Long?) = runAction {
+        categoryRepository.setBudget(name, budgetSatang)
     }
 
     fun dismissError() {

@@ -10,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
@@ -130,5 +131,61 @@ class CategoryDaoTest {
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking { categoryRepository.moveUp(UNCATEGORIZED) }
         }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { categoryRepository.add("อาหาร\tพิเศษ") }
+        }
+    }
+
+    @Test
+    fun setBudget_setsAndClearsBudget_andRejectsSystemCategories() = runBlocking<Unit> {
+        categoryDao.insert(CategoryEntity("อาหาร", sortOrder = 0, isSystem = false))
+        categoryDao.insert(CategoryEntity(OWN_TRANSFER, sortOrder = 1, isSystem = true))
+        categoryDao.insert(CategoryEntity(UNCATEGORIZED, sortOrder = 2, isSystem = true))
+
+        categoryDao.setBudget("อาหาร", 300_000L)
+        assertEquals(mapOf("อาหาร" to 300_000L), categoryRepository.observeBudgets().first())
+
+        // <= 0 หรือ null = ลบงบ
+        categoryRepository.setBudget("อาหาร", 0L)
+        assertEquals(emptyMap<String, Long>(), categoryRepository.observeBudgets().first())
+
+        categoryRepository.setBudget("อาหาร", 250_000L)
+        assertEquals(mapOf("อาหาร" to 250_000L), categoryRepository.observeBudgets().first())
+        categoryRepository.setBudget("อาหาร", null)
+        assertNull(categoryDao.getAll().first { it.name == "อาหาร" }.budgetSatang)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { categoryRepository.setBudget(OWN_TRANSFER, 100_000L) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { categoryRepository.setBudget(UNCATEGORIZED, 100_000L) }
+        }
+    }
+
+    @Test
+    fun rename_keepsCategoryBudget() = runBlocking<Unit> {
+        categoryDao.insert(CategoryEntity("กาแฟ", sortOrder = 0, isSystem = false))
+        categoryRepository.setBudget("กาแฟ", 150_000L)
+
+        categoryRepository.rename("กาแฟ", "เครื่องดื่ม")
+
+        val renamed = categoryDao.getAll().first { it.name == "เครื่องดื่ม" }
+        assertEquals(150_000L, renamed.budgetSatang)
+        assertEquals(mapOf("เครื่องดื่ม" to 150_000L), categoryRepository.observeBudgets().first())
+    }
+
+    @Test
+    fun deleteAndMove_dropsCategoryBudgetWithoutTransferringToTarget() = runBlocking<Unit> {
+        categoryDao.insert(CategoryEntity("กาแฟ", sortOrder = 0, isSystem = false))
+        categoryDao.insert(CategoryEntity("อาหาร", sortOrder = 1, isSystem = false))
+        categoryDao.insert(CategoryEntity(UNCATEGORIZED, sortOrder = 2, isSystem = true))
+        categoryRepository.setBudget("กาแฟ", 150_000L)
+        transactionDao.insert(tx("qr:1", "กาแฟ"))
+
+        categoryDao.deleteAndMove("กาแฟ", "อาหาร")
+
+        assertEquals("อาหาร", transactionDao.findBySlipKey("qr:1")!!.category)
+        assertNull(categoryDao.getAll().first { it.name == "อาหาร" }.budgetSatang)
+        assertEquals(emptyMap<String, Long>(), categoryRepository.observeBudgets().first())
     }
 }
