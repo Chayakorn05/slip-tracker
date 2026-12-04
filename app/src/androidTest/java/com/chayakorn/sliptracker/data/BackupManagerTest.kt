@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.chayakorn.sliptracker.domain.DefaultCategories
+import com.chayakorn.sliptracker.domain.UNCATEGORIZED
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -36,15 +38,19 @@ class BackupManagerTest {
     private val settings = SettingsRepository(context)
     private lateinit var db: AppDatabase
     private lateinit var repository: TransactionRepository
+    private lateinit var categoryRepository: CategoryRepository
     private lateinit var manager: BackupManager
 
     /** สร้างฐานข้อมูลว่างใหม่ (จำลองการติดตั้งแอปใหม่บนเครื่องใหม่) */
     private fun freshDatabase() {
         if (::db.isInitialized) db.close()
-        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .addCallback(AppDatabase.SEED_CALLBACK)
+            .build()
         val store = ThumbnailStore(context, thumbnailsDir)
         repository = TransactionRepository(db.transactionDao(), store)
-        manager = BackupManager(context, repository, store, settings)
+        categoryRepository = CategoryRepository(db.categoryDao())
+        manager = BackupManager(context, repository, store, settings, categoryRepository)
     }
 
     // งบรายเดือนเก็บใน DataStore ตัวเดียวกับแอปจริง จึงจำค่าเดิมไว้แล้วคืนให้หลัง test
@@ -203,5 +209,52 @@ class BackupManagerTest {
         )
         assertEquals(null, settings.getMonthlyBudget())
         assertEquals(9900L, repository.findBySlipKey("qr:OLD")!!.amountSatang)
+    }
+
+    @Test
+    fun backupThenRestore_bringsBackCustomCategoriesAndMergesWithExisting() = runBlocking<Unit> {
+        categoryRepository.add("กาแฟ")
+        categoryRepository.add("ชา")  // หมวดที่ยังไม่มีรายการ ก็ต้องถูกสำรองกลับมาด้วย
+        repository.add(TransactionEntity(slipKey = "qr:CAT1", txnTime = 1_000, amountSatang = 6500, category = "กาแฟ"))
+
+        manager.backup(Uri.fromFile(backupFile))
+
+        // จำลองเครื่องใหม่ที่มีหมวดของตัวเองอยู่แล้ว ("ของขวัญ") → ต้องรวมกันโดยไม่ลบของเดิม
+        freshDatabase()
+        categoryRepository.add("ของขวัญ")
+
+        val result = manager.restore(Uri.fromFile(backupFile))
+        assertEquals(1, result.added)
+
+        val restoredNames = categoryRepository.getAll().map { it.name }
+        assertTrue("ของขวัญ" in restoredNames)
+        assertTrue("กาแฟ" in restoredNames)
+        assertTrue("ชา" in restoredNames)
+        assertTrue(DefaultCategories.ALL_NAMES.all { it in restoredNames })
+        assertEquals(UNCATEGORIZED, restoredNames.last())
+        assertEquals("กาแฟ", repository.findBySlipKey("qr:CAT1")!!.category)
+    }
+
+    @Test
+    fun legacyBackupWithoutCategoriesTxt_createsCategoriesForRestoredRows() = runBlocking<Unit> {
+        val txCustom = TransactionEntity(slipKey = "qr:OLD_CUSTOM", txnTime = 1_000, amountSatang = 7500, category = "กาแฟ")
+        val txFood = TransactionEntity(slipKey = "qr:OLD_FOOD", txnTime = 2_000, amountSatang = 5000, category = "อาหาร")
+        ZipOutputStream(backupFile.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("slip-tracker-backup.txt"))
+            zip.write("app=Slip Tracker\nformat=1\ncount=2\n".toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("transactions.csv"))
+            zip.write(BackupCodec.encodeBackup(listOf(txCustom, txFood)).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+
+        val result = manager.restore(Uri.fromFile(backupFile))
+        assertEquals(2, result.added)
+
+        val categories = categoryRepository.getAll()
+        val coffee = categories.firstOrNull { it.name == "กาแฟ" }
+        assertNotNull(coffee)
+        assertEquals(false, coffee!!.isSystem)
+        assertEquals(UNCATEGORIZED, categories.last().name)
     }
 }

@@ -46,6 +46,7 @@ fun EditScreen(
     viewModel: EditViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
 
     // งานเสร็จ → ปิดหน้า (LaunchedEffect ใช้ key = finishedMessage จะทำงานเมื่อค่าเปลี่ยนเท่านั้น)
@@ -98,6 +99,7 @@ fun EditScreen(
                     onNoteChange = viewModel::onNoteChange,
                     receiver = state.receiver,
                     onReceiverChange = viewModel::onReceiverChange,
+                    categories = categories,
                 )
 
                 state.error?.let {

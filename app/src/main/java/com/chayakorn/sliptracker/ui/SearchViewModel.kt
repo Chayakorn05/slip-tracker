@@ -3,9 +3,11 @@ package com.chayakorn.sliptracker.ui
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.chayakorn.sliptracker.data.CategoryRepository
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.AmountInput
+import com.chayakorn.sliptracker.domain.DefaultCategories
 import com.chayakorn.sliptracker.domain.TransactionFilter
 import com.chayakorn.sliptracker.domain.TransactionFilterSummary
 import com.chayakorn.sliptracker.domain.TransactionQuery
@@ -24,6 +26,7 @@ data class SearchUiState(
     val isLoading: Boolean = true,
     val text: String = "",
     val selectedCategories: Set<String> = emptySet(),
+    val availableCategories: List<String> = DefaultCategories.ALL_NAMES,
     val fromDate: LocalDate? = null,
     val toDate: LocalDate? = null,
     val minAmountText: String = "",
@@ -71,6 +74,7 @@ private data class SearchFilterInput(
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     repository: TransactionRepository,
+    categoryRepository: CategoryRepository,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -78,8 +82,9 @@ class SearchViewModel @Inject constructor(
 
     val uiState: StateFlow<SearchUiState> = combine(
         repository.observeAll(),
+        categoryRepository.observeCategoryNames(),
         _filter,
-    ) { allItems, filter ->
+    ) { allItems, liveCategories, filter ->
         val query = TransactionQuery(
             text = filter.text,
             categories = filter.categories,
@@ -93,6 +98,7 @@ class SearchViewModel @Inject constructor(
             isLoading = false,
             text = filter.text,
             selectedCategories = filter.categories,
+            availableCategories = liveCategories,
             fromDate = filter.from,
             toDate = filter.to,
             minAmountText = filter.minAmountText,

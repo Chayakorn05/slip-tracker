@@ -38,6 +38,7 @@ import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.DEFAULT_CATEGORIES
 import com.chayakorn.sliptracker.domain.ThaiDateFormat
+import com.chayakorn.sliptracker.domain.UNCATEGORIZED
 
 /**
  * หน้า "รอเลือกหมวด" (E1): แสดงรายการที่หมวดยังเป็น "ไม่ระบุ" (ใหม่สุดอยู่บน)
@@ -51,12 +52,14 @@ fun UncategorizedScreen(
     viewModel: UncategorizedViewModel = hiltViewModel(),
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
 
     UncategorizedContent(
         items = items,
         onBack = onBack,
         onSelectCategory = viewModel::selectCategory,
         onEditClick = onEditClick,
+        categories = categories,
         modifier = modifier,
     )
 }
@@ -69,6 +72,7 @@ fun UncategorizedContent(
     onSelectCategory: (TransactionEntity, String) -> Unit,
     onEditClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    categories: List<String> = DEFAULT_CATEGORIES,
 ) {
     // เก็บเฉพาะ id เพื่อให้อยู่รอดตอนหมุนจอ (rememberSaveable) และหายเองเมื่อรายการถูกจัดหมวดแล้ว
     var selectedTxId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -140,7 +144,7 @@ fun UncategorizedContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DEFAULT_CATEGORIES.forEach { category ->
+                    categories.filter { it != UNCATEGORIZED }.forEach { category ->
                         FilterChip(
                             selected = false,
                             onClick = {

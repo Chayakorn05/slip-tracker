@@ -4,12 +4,14 @@ import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.chayakorn.sliptracker.data.CategoryRepository
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.AutoImportSummary
 import com.chayakorn.sliptracker.domain.BatchSummary
 import com.chayakorn.sliptracker.domain.CategorySource
+import com.chayakorn.sliptracker.domain.DEFAULT_CATEGORIES
 import com.chayakorn.sliptracker.domain.OcrBlock
 import com.chayakorn.sliptracker.domain.TimeSource
 import com.chayakorn.sliptracker.domain.UNCATEGORIZED
@@ -19,8 +21,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -102,9 +106,13 @@ private data class SlipDraft(
 @HiltViewModel
 class SlipViewModel @Inject constructor(
     private val repository: TransactionRepository,
+    categoryRepository: CategoryRepository,
     private val slipImporter: SlipImporter,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
+
+    val categories: StateFlow<List<String>> = categoryRepository.observeCategoryNames()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DEFAULT_CATEGORIES)
 
     private val _uiState = MutableStateFlow(SlipUiState())
     val uiState: StateFlow<SlipUiState> = _uiState.asStateFlow()

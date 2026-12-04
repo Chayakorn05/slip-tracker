@@ -45,9 +45,6 @@ data class TransactionFilterSummary(
  */
 object TransactionFilter {
 
-    /** หมวดทั้งหมดที่ใช้กรองได้ (หมวดเดียวกับฟอร์ม + "ไม่ระบุ") */
-    val FILTER_CATEGORIES: List<String> = DEFAULT_CATEGORIES + UNCATEGORIZED
-
     /** กรอง [items] ตาม [query] แล้วเรียงจากรายการใหม่สุดไปเก่าสุด */
     fun apply(
         items: List<TransactionEntity>,

@@ -83,6 +83,7 @@ fun AddSlipScreen(
     // แปลง StateFlow เป็น State ของ Compose: ค่าใน ViewModel เปลี่ยน → หน้าจอวาดใหม่เอง
     // WithLifecycle = หยุดฟังเมื่อแอปไปอยู่เบื้องหลัง (ประหยัดแบตเตอรี่)
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
 
     // PickMultipleVisualMedia = เลือกได้หลายรูป (สูงสุด MAX_SLIPS) ผลที่ได้เป็น List<Uri>
     val pickImagesLauncher = rememberLauncherForActivityResult(
@@ -117,6 +118,7 @@ fun AddSlipScreen(
 
     SlipContent(
         state = state,
+        categories = categories,
         onPickClick = launchPicker,
         // viewModel::onAmountChange = "method reference" ส่งฟังก์ชันไปทั้งตัว
         // เท่ากับเขียน { text -> viewModel.onAmountChange(text) }
@@ -147,6 +149,7 @@ fun SlipContent(
     onSave: () -> Unit,
     onSkip: () -> Unit,
     modifier: Modifier = Modifier,
+    categories: List<String> = DEFAULT_CATEGORIES,
     onSaveAllRemaining: () -> Unit = {},
 ) {
     Column(
@@ -208,6 +211,7 @@ fun SlipContent(
             } else {
                 ConfirmForm(
                     state = state,
+                    categories = categories,
                     onAmountChange = onAmountChange,
                     onDateChange = onDateChange,
                     onTimeChange = onTimeChange,
@@ -261,6 +265,7 @@ private fun AlreadySavedSection(
 @Composable
 private fun ConfirmForm(
     state: SlipUiState,
+    categories: List<String>,
     onAmountChange: (String) -> Unit,
     onDateChange: (LocalDate) -> Unit,
     onTimeChange: (Int, Int) -> Unit,
@@ -296,6 +301,7 @@ private fun ConfirmForm(
             receiver = state.receiver,
             onReceiverChange = onReceiverChange,
             categorySource = state.categorySource,
+            categories = categories,
         )
 
         // ----- ปุ่ม -----
