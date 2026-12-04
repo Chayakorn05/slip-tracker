@@ -42,6 +42,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.domain.AmountInput
@@ -76,7 +79,16 @@ fun HomeScreen(
     val uncategorizedCount by viewModel.uncategorizedCount.collectAsStateWithLifecycle()
     val pendingReviewUris by viewModel.pendingReviewUris.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var showPermissionDialog by rememberSaveable { mutableStateOf(false) }
+
+    // สแกนอัลบั้มอัตโนมัติเมื่อเปิดหน้าแรก (ON_START) เฉพาะเมื่อเคยได้รับสิทธิ์แล้ว (ห้ามขอสิทธิ์ในจุดนี้)
+    LifecycleEventEffect(
+        event = Lifecycle.Event.ON_START,
+        lifecycleOwner = lifecycleOwner,
+    ) {
+        viewModel.onAppStarted(hasAlbumReadPermission(context))
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),

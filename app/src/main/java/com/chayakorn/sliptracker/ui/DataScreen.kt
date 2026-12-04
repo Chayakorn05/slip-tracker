@@ -16,6 +16,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,6 +64,33 @@ fun DataScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         ScreenHeader(title = "ข้อมูล", onBack = onBack)
+
+        Section(
+            title = "สแกนสลิปใหม่อัตโนมัติ",
+            description = "เมื่อเปิดแอป จะหาสลิปใหม่ในอัลบั้มธนาคารให้เอง (ต้องเคยอนุญาตให้อ่านรูปจากปุ่ม \"หาสลิปในอัลบั้ม\" ก่อน) สแกนห่างกันอย่างน้อย 10 นาที",
+        ) {
+            // กดได้ทั้งแถว (ไม่ใช่แค่ตัวสวิตช์) และ TalkBack อ่านเป็นสวิตช์อันเดียว
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = state.autoScanOnOpen,
+                        role = Role.Switch,
+                        onValueChange = viewModel::setAutoScanOnOpen,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = if (state.autoScanOnOpen) "เปิดใช้งาน" else "ปิดใช้งาน",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Switch(
+                    checked = state.autoScanOnOpen,
+                    onCheckedChange = null,
+                )
+            }
+        }
 
         Section(
             title = "ชื่อบัญชีของตัวเอง",
