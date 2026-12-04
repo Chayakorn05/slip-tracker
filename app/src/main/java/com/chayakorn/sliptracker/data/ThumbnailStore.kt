@@ -19,11 +19,14 @@ import java.util.UUID
  * เก็บที่ filesDir/thumbnails/ = โฟลเดอร์ที่แอปอื่นเข้าไม่ได้ และถูกลบเมื่อถอนแอป
  * ในฐานข้อมูลเก็บแค่ "ชื่อไฟล์" (ไม่ใช่ path เต็ม) เพราะ path ของ filesDir อาจเปลี่ยนได้ เช่น ย้ายไป SD card
  */
-class ThumbnailStore(context: Context) {
+class ThumbnailStore(
+    context: Context,
+    // test ส่งโฟลเดอร์แยกมาเอง ไม่งั้นการล้างโฟลเดอร์ใน test จะลบรูปย่อจริงของแอปในเครื่องที่รัน test
+    private val dir: File = File(context.applicationContext.filesDir, DIR_NAME),
+) {
 
     // applicationContext = Context ของทั้งแอป (อยู่ตลอด) เก็บไว้ได้ ไม่ทำให้ Activity รั่ว (memory leak)
     private val appContext = context.applicationContext
-    private val dir = File(appContext.filesDir, DIR_NAME)
 
     /** ไฟล์ของรูปย่อชื่อนี้ (ไม่รับประกันว่ามีอยู่จริง ใช้ exists() ตรวจ) */
     fun fileFor(name: String): File = File(dir, name)

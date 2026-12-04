@@ -30,7 +30,8 @@ import java.util.zip.ZipOutputStream
 class BackupManagerTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val thumbnailsDir = File(context.filesDir, "thumbnails")
+    // โฟลเดอร์รูปย่อของ test เอง (ไม่ใช่ filesDir/thumbnails ของแอปจริง ที่ test เคยลบทิ้งทุกครั้งที่รัน)
+    private val thumbnailsDir = File(context.cacheDir, "test-thumbnails-backup")
     private val backupFile = File(context.cacheDir, "test-backup.zip")
     private val settings = SettingsRepository(context)
     private lateinit var db: AppDatabase
@@ -41,13 +42,17 @@ class BackupManagerTest {
     private fun freshDatabase() {
         if (::db.isInitialized) db.close()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
-        val store = ThumbnailStore(context)
+        val store = ThumbnailStore(context, thumbnailsDir)
         repository = TransactionRepository(db.transactionDao(), store)
         manager = BackupManager(context, repository, store, settings)
     }
 
+    // งบรายเดือนเก็บใน DataStore ตัวเดียวกับแอปจริง จึงจำค่าเดิมไว้แล้วคืนให้หลัง test
+    private var budgetBeforeTest: Long? = null
+
     @Before
     fun setUp() = runBlocking<Unit> {
+        budgetBeforeTest = settings.getMonthlyBudget()
         thumbnailsDir.deleteRecursively()
         backupFile.delete()
         settings.setMonthlyBudget(null)
@@ -59,7 +64,7 @@ class BackupManagerTest {
         db.close()
         thumbnailsDir.deleteRecursively()
         backupFile.delete()
-        settings.setMonthlyBudget(null)
+        settings.setMonthlyBudget(budgetBeforeTest)
     }
 
     private fun slipImage(): Uri {
