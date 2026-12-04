@@ -3,7 +3,9 @@ package com.chayakorn.sliptracker.data
 import androidx.room.Room
 import com.chayakorn.sliptracker.domain.OWN_TRANSFER
 import com.chayakorn.sliptracker.domain.ReceiverCategory
+import com.chayakorn.sliptracker.domain.TimeRange
 import com.chayakorn.sliptracker.domain.UNCATEGORIZED
+import java.time.ZoneId
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.flow.first
@@ -223,5 +225,33 @@ class TransactionDaoTest {
 
         assertEquals(1, repository.observeUncategorizedCount().first())
         assertEquals(listOf(idOld), repository.observeUncategorized().first().map { it.id })
+    }
+
+    /** ยอดรายเดือนของ 1 ปี (F6): จัดกลุ่มตามเดือนท้องถิ่น, เรียง ม.ค.→ธ.ค., และไม่นับโอนเข้าบัญชีตัวเอง */
+    @Test
+    fun monthlyTotalsGroupByLocalMonthAndExcludeOwnTransfer() = runBlocking<Unit> {
+        // นอกปี 2026 (ต้องไม่ถูกนับ)
+        dao.insert(tx("qr:prevYear", 9000L, at(2025, 12, 31, 23, 59)).copy(category = "อาหาร"))
+        dao.insert(tx("qr:nextYear", 9000L, at(2027, 1, 1, 0, 0)).copy(category = "อาหาร"))
+
+        // เดือน ม.ค. 2026: รายจ่าย 2 รายการ + โอนเข้าบัญชีตัวเอง 1 รายการ (ต้องตัดโอนทิ้ง)
+        dao.insert(tx("qr:jan1", 4500L, at(2026, 1, 1, 0, 0)).copy(category = "อาหาร"))
+        dao.insert(tx("qr:jan2", 5500L, at(2026, 1, 20, 12, 30)).copy(category = "เดินทาง"))
+        dao.insert(tx("qr:janOwn", 500_000L, at(2026, 1, 25, 9, 0)).copy(category = OWN_TRANSFER))
+
+        // เดือน ก.พ. 2026: มีแต่โอนเข้าบัญชีตัวเอง → ต้องไม่ปรากฏในผลลัพธ์
+        dao.insert(tx("qr:febOwn", 300_000L, at(2026, 2, 14, 10, 0)).copy(category = OWN_TRANSFER))
+
+        // เดือน พ.ย. 2026: รายจ่าย 1 รายการ
+        dao.insert(tx("qr:nov1", 120_000L, at(2026, 11, 30, 23, 59)).copy(category = "ช้อปปิ้ง"))
+
+        val range = TimeRange.ofYear(2026, ZoneId.systemDefault())
+        val expected = listOf(
+            MonthlyTotal(month = "2026-01", totalSatang = 10_000L, count = 2),
+            MonthlyTotal(month = "2026-11", totalSatang = 120_000L, count = 1),
+        )
+
+        assertEquals(expected, dao.observeMonthlyTotals(range.start, range.endExclusive, OWN_TRANSFER).first())
+        assertEquals(expected, repository.observeMonthlyTotals(range).first())
     }
 }

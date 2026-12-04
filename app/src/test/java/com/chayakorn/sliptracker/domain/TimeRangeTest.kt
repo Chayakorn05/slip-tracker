@@ -52,4 +52,23 @@ class TimeRangeTest {
         val range = TimeRange.ofMonth(YearMonth.of(2028, 2), bangkok)
         assertEquals(29 * dayMs, range.endExclusive - range.start)
     }
+
+    @Test
+    fun `ofDays covers inclusive start through end of endInclusive`() {
+        val range = TimeRange.ofDays(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 28), bangkok)
+        assertEquals(TimeRange.ofDay(LocalDate.of(2026, 11, 1), bangkok).start, range.start)
+        assertEquals(TimeRange.ofDay(LocalDate.of(2026, 11, 28), bangkok).endExclusive, range.endExclusive)
+        assertEquals(28 * dayMs, range.endExclusive - range.start)
+
+        // วันเดียวต้องเท่ากับ ofDay
+        val singleDay = LocalDate.of(2026, 11, 15)
+        assertEquals(TimeRange.ofDay(singleDay, bangkok), TimeRange.ofDays(singleDay, singleDay, bangkok))
+    }
+
+    @Test
+    fun `ofYear covers 1 Jan through 1 Jan next year`() {
+        val range = TimeRange.ofYear(2026, bangkok)
+        assertEquals(TimeRange.ofDay(LocalDate.of(2026, 1, 1), bangkok).start, range.start)
+        assertEquals(TimeRange.ofDay(LocalDate.of(2027, 1, 1), bangkok).start, range.endExclusive)
+    }
 }

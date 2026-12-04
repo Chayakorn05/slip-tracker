@@ -119,6 +119,10 @@ class TransactionRepository(
     fun observeDailyTotals(range: TimeRange): Flow<List<DailyTotal>> =
         dao.observeDailyTotals(range.start, range.endExclusive, OWN_TRANSFER)
 
+    /** ยอดใช้จ่ายรายเดือน (ไม่นับโอนเข้าบัญชีตัวเอง) สำหรับมุมมองรายปี (F6) */
+    fun observeMonthlyTotals(range: TimeRange): Flow<List<MonthlyTotal>> =
+        dao.observeMonthlyTotals(range.start, range.endExclusive, OWN_TRANSFER)
+
     fun observeCategoryTotals(range: TimeRange): Flow<List<CategoryTotal>> =
         dao.observeCategoryTotals(range.start, range.endExclusive)
 

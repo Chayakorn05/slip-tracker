@@ -16,6 +16,13 @@ data class DailyTotal(
     val count: Int,
 )
 
+/** ผลรวมของ 1 เดือน (จาก GROUP BY) ชื่อ property ต้องตรงกับชื่อคอลัมน์ใน SELECT (AS ...) */
+data class MonthlyTotal(
+    val month: String,  // "2026-11"
+    val totalSatang: Long,
+    val count: Int,
+)
+
 /** ผลรวมของ 1 หมวด (จาก GROUP BY) */
 data class CategoryTotal(
     val category: String,
@@ -86,6 +93,23 @@ interface TransactionDao {
         """,
     )
     fun observeDailyTotals(start: Long, end: Long, excludedCategory: String): Flow<List<DailyTotal>>
+
+    /**
+     * ยอดรวมแยกรายเดือนในช่วงเวลา เรียงจากเดือนแรกไปเดือนสุดท้าย (F6)
+     * ไม่นับหมวด :excludedCategory (ส่งเป็นพารามิเตอร์ ไม่เขียนชื่อหมวดภาษาไทยใน SQL)
+     */
+    @Query(
+        """
+        SELECT strftime('%Y-%m', txnTime / 1000, 'unixepoch', 'localtime') AS month,
+               SUM(amountSatang) AS totalSatang,
+               COUNT(*) AS count
+        FROM transactions
+        WHERE txnTime >= :start AND txnTime < :end AND category != :excludedCategory
+        GROUP BY month
+        ORDER BY month ASC
+        """,
+    )
+    fun observeMonthlyTotals(start: Long, end: Long, excludedCategory: String): Flow<List<MonthlyTotal>>
 
     /** ยอดรวมแยกตามหมวดในช่วงเวลา (มากสุดอยู่บน) */
     @Query(
