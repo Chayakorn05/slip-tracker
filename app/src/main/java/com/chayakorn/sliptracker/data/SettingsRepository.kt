@@ -3,6 +3,7 @@ package com.chayakorn.sliptracker.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -164,11 +165,24 @@ class SettingsRepository(context: Context) {
         dataStore.edit { prefs -> prefs.remove(KEY_PENDING_REVIEW_URIS) }
     }
 
+    /** เปิดใช้งานการสแกนสลิปใหม่อัตโนมัติเมื่อเปิดแอป (F3) ค่าเริ่มต้น = เปิด */
+    val autoScanOnOpen: Flow<Boolean> = dataStore.data
+        .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+        .map { prefs -> prefs[KEY_AUTO_SCAN_ON_OPEN] ?: true }
+
+    /** ตั้งค่าการสแกนสลิปใหม่อัตโนมัติเมื่อเปิดแอป (F3) */
+    suspend fun setAutoScanOnOpen(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_AUTO_SCAN_ON_OPEN] = enabled
+        }
+    }
+
     private companion object {
         val KEY_MONTHLY_BUDGET = longPreferencesKey("monthly_budget_satang")
         val KEY_OWN_ACCOUNT_NAMES = stringPreferencesKey("own_account_names")
         val KEY_SENDER_COUNTS = stringPreferencesKey("sender_name_counts")
         val KEY_LAST_ALBUM_SCAN = longPreferencesKey("last_album_scan_millis")
         val KEY_PENDING_REVIEW_URIS = stringSetPreferencesKey("pending_review_uris")
+        val KEY_AUTO_SCAN_ON_OPEN = booleanPreferencesKey("auto_scan_on_open")
     }
 }

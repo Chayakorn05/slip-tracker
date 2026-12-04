@@ -7,6 +7,7 @@ import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.AutoImportSummary
+import com.chayakorn.sliptracker.domain.AutoScanPolicy
 import com.chayakorn.sliptracker.domain.BudgetStatus
 import com.chayakorn.sliptracker.domain.SlipAlbumMatcher
 import com.chayakorn.sliptracker.domain.TimeRange
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -80,6 +82,10 @@ class HomeViewModel @Inject constructor(
     val scanState: StateFlow<AlbumScanUiState> = _scanState.asStateFlow()
 
     private var isOpeningPendingReview = false
+    // เก็บเวลาสแกนอัตโนมัติล่าสุดในหน่วยความจำเท่านั้น (เปิดโปรเซสใหม่ = สแกนใหม่)
+    private var lastAutoScanMillis: Long? = null
+    // กัน onAppStarted ที่ถูกเรียกติดกันเร็ว ๆ ระหว่างรออ่านค่าจาก DataStore
+    private var isCheckingAutoScan = false
 
     /** จำนวนรายการที่ยังเป็น "ไม่ระบุ" (E1) สำหรับแสดงปุ่ม "รอเลือกหมวด (n)" */
     val uncategorizedCount: StateFlow<Int> = repository.observeUncategorizedCount()
@@ -126,6 +132,43 @@ class HomeViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
+     * เรียกเมื่อหน้าแรกเข้าสู่ ON_START (F3):
+     * สแกนอัลบั้มอัตโนมัติเมื่อเปิดสวิตช์ไว้, ได้รับสิทธิ์แล้ว, ไม่ได้สแกนอยู่,
+     * และพ้นระยะขั้นต่ำ 10 นาทีจากรอบอัตโนมัติล่าสุด
+     */
+    fun onAppStarted(hasPermission: Boolean, nowMillis: Long = System.currentTimeMillis()) {
+        if (!AutoScanPolicy.shouldScan(
+                enabled = true,
+                hasPermission = hasPermission,
+                isScanning = _scanState.value.isScanning || isCheckingAutoScan,
+                nowMillis = nowMillis,
+                lastAutoScanMillis = lastAutoScanMillis,
+            )
+        ) {
+            return
+        }
+        isCheckingAutoScan = true
+        viewModelScope.launch {
+            try {
+                val enabled = settings.autoScanOnOpen.first()
+                if (AutoScanPolicy.shouldScan(
+                        enabled = enabled,
+                        hasPermission = hasPermission,
+                        isScanning = _scanState.value.isScanning,
+                        nowMillis = nowMillis,
+                        lastAutoScanMillis = lastAutoScanMillis,
+                    )
+                ) {
+                    lastAutoScanMillis = nowMillis
+                    scanBankAlbums(auto = true)
+                }
+            } finally {
+                isCheckingAutoScan = false
+            }
+        }
+    }
+
+    /**
      * ค้นหาและนำเข้าสลิปใหม่ในอัลบั้มธนาคารแบบอัตโนมัติ (C5 + E1)
      * - สลิปที่อ่านยอดได้ (> 0) และไม่ซ้ำ จะถูกบันทึกทันทีพร้อมเดาหมวด
      * - สลิปที่อ่านยอดไม่ได้หรืออ่านไม่สำเร็จ จะถูกเก็บลง DataStore ไว้ให้ผู้ใช้กดตรวจเอง
@@ -133,10 +176,16 @@ class HomeViewModel @Inject constructor(
      *   (ไม่เก็บถ้าถูกยกเลิกหรือ throw กลางคัน)
      */
     fun scanBankAlbums() {
+        // เพิ่งกดสแกนเอง → นับเป็นรอบล่าสุดด้วย ไม่ต้องสแกนอัตโนมัติซ้ำภายใน 10 นาที
+        if (!_scanState.value.isScanning) lastAutoScanMillis = System.currentTimeMillis()
+        scanBankAlbums(auto = false)
+    }
+
+    private fun scanBankAlbums(auto: Boolean) {
         if (_scanState.value.isScanning) return
         _scanState.value = AlbumScanUiState(
             isScanning = true,
-            statusMessage = "กำลังค้นหาสลิปใหม่ในอัลบั้มธนาคาร...",
+            statusMessage = if (auto) null else "กำลังค้นหาสลิปใหม่ในอัลบั้มธนาคาร...",
         )
         viewModelScope.launch {
             try {
@@ -145,7 +194,10 @@ class HomeViewModel @Inject constructor(
                     if (scanResult.nextScanMillis > 0L) {
                         settings.setLastAlbumScanMillis(scanResult.nextScanMillis)
                     }
-                    _scanState.value = AlbumScanUiState(statusMessage = formatEmptyScanMessage(scanResult))
+                    _scanState.value = AlbumScanUiState(
+                        isScanning = false,
+                        statusMessage = if (auto) null else formatEmptyScanMessage(scanResult),
+                    )
                     return@launch
                 }
 
@@ -193,7 +245,8 @@ class HomeViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _scanState.value = AlbumScanUiState(
-                    statusMessage = "ค้นหาสลิปไม่สำเร็จ: ${e.message ?: e.javaClass.simpleName}",
+                    isScanning = false,
+                    statusMessage = if (auto) null else "ค้นหาสลิปไม่สำเร็จ: ${e.message ?: e.javaClass.simpleName}",
                 )
             }
         }
