@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -34,11 +35,14 @@ import com.chayakorn.sliptracker.data.CategoryTotal
 import com.chayakorn.sliptracker.data.DailyTotal
 import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.ChartMath
+import com.chayakorn.sliptracker.domain.DailyAverage
+import com.chayakorn.sliptracker.domain.ReceiverTotal
 import com.chayakorn.sliptracker.domain.ThaiDateFormat
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
 
 private val DAY_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE dd/MM", Locale.forLanguageTag("th"))
 
@@ -49,6 +53,7 @@ fun MonthScreen(
     onTransactionClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
     onSearchClick: (YearMonth) -> Unit = {},
+    onYearClick: (Int) -> Unit = {},
     viewModel: MonthViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -64,6 +69,9 @@ fun MonthScreen(
             modifier = Modifier.padding(top = 8.dp),
             actions = {
                 current?.month?.let { month ->
+                    TextButton(onClick = { onYearClick(month.year) }) {
+                        Text("ดูรายปี")
+                    }
                     TextButton(onClick = { onSearchClick(month) }) {
                         Text("ค้นหา")
                     }
@@ -99,7 +107,16 @@ fun MonthScreen(
             contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            item { MonthTotalCard(totalSatang = current.totalSatang, count = current.count) }
+            item {
+                MonthTotalCard(
+                    totalSatang = current.totalSatang,
+                    count = current.count,
+                    dailyAverage = current.dailyAverage,
+                )
+            }
+            current.comparison?.let { comparison ->
+                item(key = "comparison") { ComparisonCard(comparison) }
+            }
             item { BudgetSection(current, onEditClick = { showBudgetDialog = true }) }
 
             val categoryBudgetStatuses = current.categoryBudgetStatuses
@@ -143,6 +160,17 @@ fun MonthScreen(
             item { SectionTitle("แยกตามหมวด") }
             items(current.spendingCategories, key = { "cat-${it.category}" }) { CategoryRow(it, current.totalSatang) }
             current.ownTransfer?.let { transfer -> item(key = "own-transfer") { OwnTransferRow(transfer) } }
+
+            if (current.topReceivers.isNotEmpty()) {
+                item(key = "top-receivers-title") { SectionTitle("ผู้รับที่จ่ายมากที่สุด") }
+                itemsIndexed(
+                    items = current.topReceivers,
+                    key = { index, item -> "receiver-$index-${item.name}" },
+                ) { _, receiver ->
+                    TopReceiverRow(receiver)
+                    HorizontalDivider()
+                }
+            }
 
             item { SectionTitle("แยกรายวัน") }
             val itemsByDay = current.itemsByDay
@@ -189,7 +217,11 @@ private fun BudgetSection(state: MonthUiState, onEditClick: () -> Unit) {
 }
 
 @Composable
-private fun MonthTotalCard(totalSatang: Long, count: Int) {
+private fun MonthTotalCard(
+    totalSatang: Long,
+    count: Int,
+    dailyAverage: DailyAverage?,
+) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
@@ -201,8 +233,78 @@ private fun MonthTotalCard(totalSatang: Long, count: Int) {
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
             )
+            if (dailyAverage != null) {
+                Text(
+                    "เฉลี่ยวันละ ${AmountInput.formatForDisplay(dailyAverage.averageSatang)} บาท (${dailyAverage.days} วัน)",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             Text("$count รายการ", style = MaterialTheme.typography.bodyMedium)
         }
+    }
+}
+
+/** การ์ดเปรียบเทียบยอดใช้จ่ายกับช่วงเดียวกันของเดือนก่อน (F6) */
+@Composable
+private fun ComparisonCard(data: MonthComparisonUi) {
+    val c = data.comparison
+    Card(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("เทียบกับเดือนก่อน", style = MaterialTheme.typography.titleSmall)
+            Text(
+                data.period.label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val deltaText = when {
+                c.previousTotal == 0L -> "เดือนก่อนไม่มีรายจ่าย"
+                c.diffSatang > 0L -> "มากขึ้น ${AmountInput.formatForDisplay(c.diffSatang)} บาท (+${c.percentChange ?: 0}%)"
+                c.diffSatang < 0L -> "น้อยลง ${AmountInput.formatForDisplay(-c.diffSatang)} บาท (-${abs(c.percentChange ?: 0)}%)"
+                else -> "เท่าเดิม"
+            }
+            val deltaColor = when {
+                c.previousTotal == 0L || c.diffSatang == 0L -> MaterialTheme.colorScheme.onSurface
+                c.diffSatang > 0L -> MaterialTheme.colorScheme.error
+                else -> MaterialTheme.colorScheme.primary
+            }
+            Text(
+                text = deltaText,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = deltaColor,
+            )
+            c.topIncrease?.let { top ->
+                Text(
+                    "หมวดที่เพิ่มมากที่สุด: ${top.category} +${AmountInput.formatForDisplay(top.increaseSatang)} บาท",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** 1 แถวในส่วน "ผู้รับที่จ่ายมากที่สุด" (F6) */
+@Composable
+private fun TopReceiverRow(item: ReceiverTotal) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(item.name, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "${item.count} รายการ",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            AmountInput.formatForDisplay(item.totalSatang),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 

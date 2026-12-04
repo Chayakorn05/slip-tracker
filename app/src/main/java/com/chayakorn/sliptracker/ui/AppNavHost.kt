@@ -19,6 +19,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import java.time.LocalDate
+import java.time.YearMonth
 
 /**
  * ชื่อหน้าจอ (route) ทั้งหมดของแอป
@@ -27,12 +28,18 @@ import java.time.LocalDate
 object Routes {
     const val HOME = "home"
     const val ADD_SLIP = "add"
-    const val MONTH = "month"
+    const val MONTH = "month?ym={${MonthViewModel.ARG_YM}}"
+    const val YEAR = "year/{${YearViewModel.ARG_YEAR}}"
     const val DATA = "data"  // สำรอง / ส่งออก / กู้คืน (C1)
     const val CATEGORIES = "categories"  // จัดการหมวดเอง (F4)
     const val UNCATEGORIZED = "uncategorized"  // รายการรอเลือกหมวด (E1)
     const val SEARCH = "search?from={${SearchViewModel.ARG_FROM}}&to={${SearchViewModel.ARG_TO}}"  // ค้นหา/กรอง (F2)
     const val EDIT = "edit/{${EditViewModel.ARG_ID}}"  // {id} = ส่วนที่เปลี่ยนได้ (argument)
+
+    fun month(ym: YearMonth? = null): String =
+        if (ym == null) "month" else "month?${MonthViewModel.ARG_YM}=$ym"
+
+    fun year(y: Int): String = "year/$y"
 
     fun search(from: LocalDate? = null, to: LocalDate? = null): String = buildString {
         append("search")
@@ -115,7 +122,7 @@ fun AppNavHost(
                     navController.navigate(Routes.ADD_SLIP)
                 },
                 onUncategorizedClick = { navController.navigate(Routes.UNCATEGORIZED) },
-                onMonthClick = { navController.navigate(Routes.MONTH) },
+                onMonthClick = { navController.navigate(Routes.month()) },
                 onDataClick = { navController.navigate(Routes.DATA) },
                 onTransactionClick = { id -> navController.navigate(Routes.edit(id)) },
                 onSearchClick = { navController.navigate(Routes.search()) },
@@ -148,13 +155,33 @@ fun AppNavHost(
             CategoryScreen(onBack = { navController.popBackStack() })
         }
 
-        composable(Routes.MONTH) {
+        composable(
+            route = Routes.MONTH,
+            arguments = listOf(
+                navArgument(MonthViewModel.ARG_YM) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
+        ) {
             MonthScreen(
                 onBack = { navController.popBackStack() },
                 onTransactionClick = { id -> navController.navigate(Routes.edit(id)) },
                 onSearchClick = { month ->
                     navController.navigate(Routes.search(from = month.atDay(1), to = month.atEndOfMonth()))
                 },
+                onYearClick = { year -> navController.navigate(Routes.year(year)) },
+            )
+        }
+
+        composable(
+            route = Routes.YEAR,
+            arguments = listOf(navArgument(YearViewModel.ARG_YEAR) { type = NavType.IntType }),
+        ) {
+            YearScreen(
+                onBack = { navController.popBackStack() },
+                onMonthClick = { ym -> navController.navigate(Routes.month(ym)) },
             )
         }
 

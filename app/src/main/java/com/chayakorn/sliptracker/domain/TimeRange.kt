@@ -29,5 +29,20 @@ data class TimeRange(val start: Long, val endExclusive: Long) {
             start = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli(),
             endExclusive = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli(),
         )
+
+        /** ช่วงวันที่แบบรวมทั้งวันเริ่มและวันสิ้นสุด [start]..[endInclusive] */
+        fun ofDays(start: LocalDate, endInclusive: LocalDate, zone: ZoneId): TimeRange {
+            require(!endInclusive.isBefore(start)) { "วันสิ้นสุดต้องไม่น้อยกว่าวันเริ่มต้น" }
+            return TimeRange(
+                start = start.atStartOfDay(zone).toInstant().toEpochMilli(),
+                endExclusive = endInclusive.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),
+            )
+        }
+
+        /** ทั้งปี: 1 ม.ค. เวลาเที่ยงคืน ถึง 1 ม.ค. ของปีถัดไป */
+        fun ofYear(year: Int, zone: ZoneId): TimeRange = TimeRange(
+            start = LocalDate.of(year, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli(),
+            endExclusive = LocalDate.of(year + 1, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli(),
+        )
     }
 }
