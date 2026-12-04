@@ -35,8 +35,9 @@ class ThumbnailRepositoryTest {
     @Before
     fun setUp() {
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
-        repository = TransactionRepository(db.transactionDao(), ThumbnailStore(context))
-        thumbnailsDir = File(context.filesDir, "thumbnails").apply { deleteRecursively() }
+        // โฟลเดอร์รูปย่อของ test เอง ไม่แตะ filesDir/thumbnails ของแอปจริง
+        thumbnailsDir = File(context.cacheDir, "test-thumbnails-repo").apply { deleteRecursively() }
+        repository = TransactionRepository(db.transactionDao(), ThumbnailStore(context, thumbnailsDir))
 
         // สร้างรูปจำลองขนาดเท่าสลิปจริง (1080 x 2400) เป็นไฟล์ PNG
         val file = File(context.cacheDir, "test-slip.png")
