@@ -3,6 +3,8 @@ package com.chayakorn.sliptracker.di
 import android.content.Context
 import com.chayakorn.sliptracker.data.AppDatabase
 import com.chayakorn.sliptracker.data.BackupManager
+import com.chayakorn.sliptracker.data.CategoryDao
+import com.chayakorn.sliptracker.data.CategoryRepository
 import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.data.ThumbnailStore
 import com.chayakorn.sliptracker.data.TransactionDao
@@ -40,6 +42,11 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideCategoryDao(database: AppDatabase): CategoryDao =
+        database.categoryDao()
+
+    @Provides
+    @Singleton
     fun provideThumbnailStore(@ApplicationContext context: Context): ThumbnailStore =
         ThumbnailStore(context)
 
@@ -49,6 +56,11 @@ object AppModule {
         dao: TransactionDao,
         thumbnails: ThumbnailStore,
     ): TransactionRepository = TransactionRepository(dao, thumbnails)
+
+    @Provides
+    @Singleton
+    fun provideCategoryRepository(dao: CategoryDao): CategoryRepository =
+        CategoryRepository(dao)
 
     @Provides
     @Singleton
@@ -62,7 +74,8 @@ object AppModule {
         repository: TransactionRepository,
         thumbnails: ThumbnailStore,
         settings: SettingsRepository,
-    ): BackupManager = BackupManager(context, repository, thumbnails, settings)
+        categories: CategoryRepository,
+    ): BackupManager = BackupManager(context, repository, thumbnails, settings, categories)
 
     @Provides
     @Singleton

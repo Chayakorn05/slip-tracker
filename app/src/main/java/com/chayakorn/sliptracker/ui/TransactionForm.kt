@@ -33,6 +33,7 @@ import com.chayakorn.sliptracker.domain.CategorySource
 import com.chayakorn.sliptracker.domain.DEFAULT_CATEGORIES
 import com.chayakorn.sliptracker.domain.ThaiDateFormat
 import com.chayakorn.sliptracker.domain.TimeSource
+import com.chayakorn.sliptracker.domain.UNCATEGORIZED
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -65,6 +66,7 @@ fun TransactionFormFields(
     receiver: String = "",
     onReceiverChange: (String) -> Unit = {},
     categorySource: CategorySource? = null,
+    categories: List<String> = DEFAULT_CATEGORIES,
 ) {
     // state ของ "ตัว UI" เอง (dialog เปิดอยู่ไหม) เก็บใน Composable ได้ ไม่ต้องย้ายไป ViewModel
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
@@ -131,8 +133,15 @@ fun TransactionFormFields(
         // ----- หมวด -----
         Text("หมวด", style = MaterialTheme.typography.titleSmall)
         // FlowRow = วางชิปเรียงแนวนอน ถ้าล้นจะขึ้นบรรทัดใหม่เอง (เหมือน WrapPanel ใน WPF)
+        // ตัด "ไม่ระบุ" ออก และถ้าหมวดปัจจุบันของรายการไม่อยู่ในรายชื่อ (เช่น orphan จากข้อมูลเก่า) ให้ยังแสดงเป็นชิปที่เลือกอยู่
+        val selectableCategories = categories.filter { it != UNCATEGORIZED }
+        val chipCategories = if (category != null && category != UNCATEGORIZED && category !in selectableCategories) {
+            selectableCategories + category
+        } else {
+            selectableCategories
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DEFAULT_CATEGORIES.forEach { item ->
+            chipCategories.forEach { item ->
                 FilterChip(
                     selected = category == item,
                     onClick = { onCategoryClick(item) },

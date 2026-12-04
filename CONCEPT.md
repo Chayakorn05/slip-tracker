@@ -139,7 +139,16 @@ data class TransactionEntity(
 - insert ใช้ `OnConflictStrategy.IGNORE`: `slipKey` ซ้ำจะได้ `-1` ไม่เขียนทับของเดิม
 - สรุปรายวันใช้ `GROUP BY strftime('%Y-%m-%d', txnTime / 1000, 'unixepoch', 'localtime')`
 
-หมวดเริ่มต้น: อาหาร, เดินทาง, ช้อปปิ้ง, ที่พัก/บิล, การเรียน, อื่น ๆ, โอนเข้าบัญชีตัวเอง (ไม่นับเป็นรายจ่าย; ไม่เลือก = "ไม่ระบุ")
+```kotlin
+@Entity(tableName = "categories")
+data class CategoryEntity(
+    @PrimaryKey val name: String,
+    val sortOrder: Int,
+    val isSystem: Boolean,
+)
+```
+
+หมวดเริ่มต้น (เติมผ่าน `AppDatabase.SEED_CALLBACK` ตอนสร้างฐานข้อมูลใหม่ และ `MIGRATION_3_4` ตอนอัปเกรด): อาหาร, เดินทาง, ช้อปปิ้ง, ที่พัก/บิล, การเรียน, อื่น ๆ, โอนเข้าบัญชีตัวเอง (`isSystem=true`, ไม่นับเป็นรายจ่าย), ไม่ระบุ (`isSystem=true`, อยู่ท้ายสุดเสมอ)
 
 ### เวอร์ชันของฐานข้อมูล
 | version | เปลี่ยนอะไร | Migration |
@@ -147,8 +156,9 @@ data class TransactionEntity(
 | 1 | MVP: `amount REAL` (บาท, `Double`) | - |
 | 2 | B3: `amountSatang INTEGER` (สตางค์, `Long`) เพราะ `Double` บวกทศนิยมแล้วคลาด (0.1 × 10 ≠ 1.0) | `MIGRATION_1_2`: สร้างตารางใหม่ → คัดลอกด้วย `CAST(ROUND(amount * 100) AS INTEGER)` → สลับตาราง → สร้าง index ใหม่ |
 | 3 | A4: `thumbnailFile TEXT` (ชื่อไฟล์รูปย่อ) | `MIGRATION_2_3`: `ALTER TABLE ... ADD COLUMN` (รายการเก่าได้ค่า NULL = ไม่มีรูป) |
+| 4 | F4: ตาราง `categories` (`name`, `sortOrder`, `isSystem`) สำหรับจัดการหมวดเอง (คง `transactions.category` เป็น `String` เดิม) | `MIGRATION_3_4`: สร้างตาราง `categories` → เติมหมวดเริ่มต้น 8 หมวด → ดึงหมวดจากรายการเดิมที่ไม่อยู่ในค่าเริ่มต้นต่อท้าย |
 
-- ปัจจุบันฐานข้อมูลยังคงเป็น **version 3** (เฟส C3–E2 ไม่ได้เพิ่ม migration เพราะใช้คอลัมน์ `receiver` เดิมและเก็บค่าตั้งค่าใน DataStore)
+- ปัจจุบันฐานข้อมูลเป็น **version 4** (เพิ่มตาราง `categories` ใน F4)
 
 - โครงสร้างแต่ละเวอร์ชันอยู่ใน `app/schemas/` (Room Gradle plugin สร้างให้ ต้อง commit)
 - `MigrationTest` ทดสอบด้วย `MigrationTestHelper` และทดสอบอัปเกรดแอปทับข้อมูลจริงบน emulator แล้ว ยอดตรงเดิมทุกรายการ
@@ -199,16 +209,17 @@ data class TransactionEntity(
 SlipTrackerApp.kt, MainActivity.kt  ← @HiltAndroidApp / @AndroidEntryPoint
 ui/      ← AppNavHost, AppViewModel, HomeScreen, HomeViewModel, SlipScreen, SlipViewModel,
            UncategorizedScreen, UncategorizedViewModel, MonthScreen, MonthViewModel,
-           EditScreen, EditViewModel, DataScreen, DataViewModel,
-           TransactionForm, BudgetViews, Charts, Common, theme/Theme
-domain/  ← ฟังก์ชันล้วน (ทดสอบบนคอมได้): AmountInput, AutoImportSummary, BatchSummary, Budget,
-           CategorySuggester, ChartMath, Csv, ImageSizing, ModelFileCheck, OcrModels,
-           OtsuThreshold, SlipAlbumMatcher, SlipKey, SlipParser, ThaiDateFormat,
-           ThaiSlipParser, TimeRange, TxnTime
+           EditScreen, EditViewModel, SearchScreen, SearchViewModel, CategoryScreen, CategoryViewModel,
+           DataScreen, DataViewModel, TransactionForm, BudgetViews, Charts, Common, theme/Theme
+domain/  ← ฟังก์ชันล้วน (ทดสอบบนคอมได้): AmountInput, AutoImportSummary, AutoScanPolicy, BatchSummary,
+           Budget, CategoryRules, CategorySuggester, ChartMath, Csv, ImageSizing, ModelFileCheck,
+           OcrModels, OtsuThreshold, OwnerNameLearner, SlipAlbumMatcher, SlipKey, SlipParser,
+           ThaiDateFormat, ThaiSlipParser, TimeRange, TransactionFilter, TxnTime
 data/    ← AppDatabase, Migrations, TransactionEntity, TransactionDao, TransactionRepository,
+           CategoryEntity, CategoryDao, CategoryRepository,
            SettingsRepository, ThumbnailStore, BackupCodec, BackupManager
-di/      ← AppModule (Hilt @Singleton: Database, DAO, Repository, ThumbnailStore,
-           SettingsRepository, BackupManager, AlbumSlipScanner)
+di/      ← AppModule (Hilt @Singleton: Database, DAO, Repository, CategoryRepository,
+           ThumbnailStore, SettingsRepository, BackupManager, AlbumSlipScanner)
 ml/      ← QrReader, TextReader, ThaiTextReader, ImageTimeReader, AlbumSlipScanner, SlipImporter
 ```
 
@@ -279,6 +290,7 @@ ml/      ← QrReader, TextReader, ThaiTextReader, ImageTimeReader, AlbumSlipSca
 ### ทำแล้วหลัง MVP
 | PR | งาน |
 |---|---|
+| F4 | **จัดการหมวดเอง (ทางเลือก 2 แบบตาราง: `data/CategoryEntity.kt`, `data/CategoryDao.kt`, `data/CategoryRepository.kt`, `data/Migrations.kt`, `domain/CategoryRules.kt`, `ui/CategoryScreen.kt`, `ui/CategoryViewModel.kt`):** คง `transactions.category` เป็น `String` เดิมและเพิ่มตาราง `categories` (Room v4 + `MIGRATION_3_4` + `AppDatabase.SEED_CALLBACK` เติม 8 หมวดเริ่มต้น และดึงหมวดตกค้างจาก `transactions` เดิมมาต่อท้าย) / เพิ่ม, แก้ชื่อ (อัปเดตทั้ง `categories` และ `transactions` ใน `@Transaction` เดียว), ลบพร้อมย้ายรายการ (รวมถึงรวมหมวด, ค่าเริ่มต้น `ไม่ระบุ`), และเรียงขึ้น-ลงโดย `ไม่ระบุ` อยู่ท้ายสุดและหมวดระบบ (`โอนเข้าบัญชีตัวเอง`, `ไม่ระบุ`) แก้/ลบไม่ได้ / ชิปหมวดในฟอร์ม, หน้า "รอเลือกหมวด", และหน้าค้นหาใช้รายชื่อสดจากฐานข้อมูล / สำรอง `categories.txt` ลง `.zip` (คง `FORMAT_VERSION = 1`) และกู้คืนแบบรวมโดยสร้างหมวดจากรายการที่กู้คืนด้วยสำหรับไฟล์สำรองรุ่นเก่า / สีและไอคอนเลื่อนไปทำทีหลังเพราะกราฟยังใช้สีเดียว / เขียน test (`CategoryRulesTest`, `BackupCodecTest`, `MigrationTest`, `CategoryDaoTest`, `BackupManagerTest`, `CategoryContentTest`, `TransactionFormTest`) / ผล: unit 236 + instrumented 64 ผ่าน / **ลองบน emulator:** ติดตั้งทับข้อมูลเดิม (DB v3 → v4) ยอด พ.ย. 9,102.50 บาท / 22 รายการเท่าเดิม หมวดเริ่มต้นครบพร้อมจำนวนรายการ, เพิ่มหมวด → ย้ายรายการเข้า → เปลี่ยนชื่อแล้วรายการเปลี่ยนตาม → ลบพร้อมย้ายไป "อาหาร" ยอดกลับครบ, เรียงลำดับแล้วชิปในหน้าเลือกหมวดเรียงตาม, ชื่อซ้ำกดบันทึกไม่ได้ / ยังไม่ได้ติดตั้งทับบนมือถือจริง |
 | F3 | **สแกนสลิปใหม่อัตโนมัติตอนเปิดแอป (`domain/AutoScanPolicy.kt`, `ui/HomeViewModel.kt`, `ui/HomeScreen.kt`, `data/SettingsRepository.kt`, `ui/DataScreen.kt`, `ui/DataViewModel.kt`):** เมื่อหน้าแรกเข้าสู่ `ON_START` และได้รับสิทธิ์อ่านรูปแล้ว จะสแกนอัลบั้มธนาคารด้วย pipeline เดิมโดยไม่ขอสิทธิ์เพิ่ม และเว้นระยะอย่างน้อย 10 นาที (เก็บเวลาสแกนอัตโนมัติล่าสุดในหน่วยความจำเพื่อให้เปิดโปรเซสใหม่สแกนได้ทันที) / เงียบเมื่อไม่พบสลิปใหม่หรือเกิดข้อผิดพลาด แสดงสรุปเฉพาะเมื่อพบสลิปใหม่ / เพิ่มสวิตช์เปิด-ปิดในหน้า "ข้อมูล" (ค่าเริ่มต้น = เปิด) (กดได้ทั้งแถว TalkBack อ่านเป็นสวิตช์) / กดสแกนเองก็นับเป็นรอบล่าสุด ไม่สแกนอัตโนมัติซ้ำใน 10 นาที / test: `AutoScanPolicyTest` 8 ข้อ, unit 226 + instrumented 49 ผ่าน / **ลองบน emulator ด้วยสลิปจำลอง:** เปิดแอปใหม่ → บันทึกสลิปใหม่ให้เองพร้อมข้อความสรุป, สลับแอป/เปลี่ยนหน้าภายใน 10 นาที → ไม่สแกนซ้ำ, ปิดสวิตช์ → ไม่สแกน, ไม่มีสิทธิ์อ่านรูป → ไม่สแกนและไม่ถามสิทธิ์, เปิดกลับ/ให้สิทธิ์คืน → สแกนตามปกติ / ยังไม่ได้ลองบนมือถือจริง |
 | test ไม่ลบข้อมูลจริง | **แก้ test ที่ลบข้อมูลจริงของแอป:** `BackupManagerTest` และ `ThumbnailRepositoryTest` ลบโฟลเดอร์ `filesDir/thumbnails` ของแอปจริงทุกครั้งที่รัน (เจอตอนลองบน emulator: รายการที่บันทึกแล้วขึ้น "ไม่มีรูปสลิป") และ `BackupManagerTest` ล้างงบรายเดือนจริง → `ThumbnailStore` รับโฟลเดอร์จาก constructor ได้ (ค่าเริ่มต้นเหมือนเดิม) ให้ test ใช้โฟลเดอร์ใน `cacheDir` ของตัวเอง และจำงบเดิมไว้คืนหลัง test / ตรวจแล้ว: ไฟล์ในโฟลเดอร์รูปย่อจริงและงบ 8,000 บาทยังอยู่หลังรัน test ครบ 49 ข้อ |
 | F2 | **ค้นหาและกรองรายการ (`domain/TransactionFilter.kt`, `ui/SearchViewModel.kt`, `ui/SearchScreen.kt`):** กรองในชั้น Kotlin จาก `repository.observeAll()` โดย normalize ชื่อผู้รับ/หมายเหตุด้วย `CategorySuggester.normalizeKey` (ไม่สนคำนำหน้า/ช่องว่าง/ตัวพิมพ์เล็กใหญ่) + กรองหลายหมวด (รวม `ไม่ระบุ` และ `โอนเข้าบัญชีตัวเอง`), ช่วงวันที่ (พ.ศ., รวมวันปลายทาง), ช่วงยอดเงิน (`AmountInput`), สรุปยอดแยกรายจ่ายกับโอนเข้าบัญชีตัวเอง, เก็บเงื่อนไขใน `SavedStateHandle`, ทางเข้าจากหน้าแรกและหน้าสรุปเดือน (ส่งช่วงเดือนเริ่มต้นให้) + เพิ่ม `TransactionFilterTest` 8 ข้อ และ `SearchContentTest` 3 ข้อ / ผล: unit test 218 ข้อ + instrumented 49 ข้อผ่าน, ลองบน emulator: ค้น "test slip" / "testslip" เจอชื่อ "TEST SLIP", กรองหมวด + ยอดขั้นต่ำถูก, ยอดเดือน พ.ย. ในหน้าค้นหาตรงกับหน้าสรุปเดือน |

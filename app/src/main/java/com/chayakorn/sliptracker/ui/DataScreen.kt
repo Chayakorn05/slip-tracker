@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 fun DataScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onManageCategoriesClick: () -> Unit = {},
     viewModel: DataViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -64,6 +65,17 @@ fun DataScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         ScreenHeader(title = "ข้อมูล", onBack = onBack)
+
+        Section(
+            title = "หมวดหมู่รายการ",
+            description = "เพิ่ม เปลี่ยนชื่อ ลบ หรือเรียงลำดับหมวดหมู่ที่ใช้จัดประเภทรายจ่าย",
+        ) {
+            OutlinedButton(
+                onClick = onManageCategoriesClick,
+                enabled = !state.isWorking,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("จัดการหมวด") }
+        }
 
         Section(
             title = "สแกนสลิปใหม่อัตโนมัติ",
@@ -144,7 +156,7 @@ fun DataScreen(
 
         Section(
             title = "สำรองข้อมูล",
-            description = "บันทึกทุกรายการ รูปสลิป และงบรายเดือนเป็นไฟล์ .zip\n" +
+            description = "บันทึกทุกรายการ หมวดหมู่ รูปสลิป และงบรายเดือนเป็นไฟล์ .zip\n" +
                 "แอปนี้ไม่สำรองขึ้น cloud ให้อัตโนมัติ ถ้าเปลี่ยนเครื่องหรือลบแอป ต้องใช้ไฟล์นี้กู้คืน",
         ) {
             Button(

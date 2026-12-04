@@ -247,7 +247,7 @@ private fun FilterPanel(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            TransactionFilter.FILTER_CATEGORIES.forEach { category ->
+            state.availableCategories.forEach { category ->
                 FilterChip(
                     selected = category in state.selectedCategories,
                     onClick = { onCategoryToggle(category) },

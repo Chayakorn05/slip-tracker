@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.chayakorn.sliptracker.domain.CategorySource
 import com.chayakorn.sliptracker.domain.TimeSource
+import com.chayakorn.sliptracker.domain.UNCATEGORIZED
 import com.chayakorn.sliptracker.ui.theme.SlipTrackerTheme
 import org.junit.Rule
 import org.junit.Test
@@ -186,5 +187,33 @@ class TransactionFormTest {
 
         composeRule.onNodeWithText("อาหาร").assertIsSelected()
         composeRule.onNodeWithText("ที่มา: เลือกให้จากครั้งก่อน").assertIsDisplayed()
+    }
+
+    @Test
+    fun displaysCustomCategoriesWithoutUncategorized_andShowsOrphanCategorySelected() {
+        composeRule.setContent {
+            SlipTrackerTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    TransactionFormFields(
+                        amountText = "50.00",
+                        amountHint = "เดาจากรูป ตรวจสอบให้ถูกต้อง",
+                        dateTime = sampleDateTime,
+                        timeSource = null,
+                        category = "หมวดเดิมที่ลบแล้ว",
+                        note = "",
+                        onAmountChange = {},
+                        onDateChange = {},
+                        onTimeChange = { _, _ -> },
+                        onCategoryClick = {},
+                        onNoteChange = {},
+                        categories = listOf("อาหาร", "กาแฟ", UNCATEGORIZED),
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("กาแฟ").assertIsDisplayed()
+        composeRule.onNodeWithText(UNCATEGORIZED).assertDoesNotExist()
+        composeRule.onNodeWithText("หมวดเดิมที่ลบแล้ว").assertIsDisplayed().assertIsSelected()
     }
 }

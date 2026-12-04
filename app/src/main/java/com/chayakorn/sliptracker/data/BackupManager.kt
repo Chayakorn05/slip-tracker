@@ -20,6 +20,7 @@ import java.util.zip.ZipOutputStream
  * ไฟล์สำรองเป็น .zip ภายในมี:
  *   slip-tracker-backup.txt  = บอกว่าเป็นไฟล์ของแอปนี้, รูปแบบเวอร์ชันไหน และงบรายเดือน (C6.1)
  *   transactions.csv          = ทุกรายการ (BackupCodec)
+ *   categories.txt            = รายชื่อหมวดหมู่เรียงตามลำดับ (F4)
  *   thumbnails/<ชื่อไฟล์>.jpg = รูปย่อของสลิป
  */
 class BackupManager(
@@ -27,6 +28,7 @@ class BackupManager(
     private val repository: TransactionRepository,
     private val thumbnails: ThumbnailStore,
     private val settings: SettingsRepository? = null,
+    private val categories: CategoryRepository,
 ) {
     private val resolver = context.applicationContext.contentResolver
 
@@ -55,6 +57,7 @@ class BackupManager(
     /** เขียนไฟล์สำรอง .zip คืนจำนวนรายการ */
     suspend fun backup(target: Uri): Int = withContext(Dispatchers.IO) {
         val all = repository.getAll()
+        val categoryNames = categories.getAll().map { it.name }
         val budget = settings?.getMonthlyBudget()
         ZipOutputStream(openOutput(target)).use { zip ->
             zip.putNextEntry(ZipEntry(MANIFEST))
@@ -63,6 +66,10 @@ class BackupManager(
 
             zip.putNextEntry(ZipEntry(TRANSACTIONS))
             zip.write(BackupCodec.encodeBackup(all).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry(CATEGORIES))
+            zip.write(BackupCodec.encodeCategories(categoryNames).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
 
             // ใส่เฉพาะรูปย่อที่มีไฟล์อยู่จริง
@@ -85,15 +92,17 @@ class BackupManager(
      * @throws IllegalArgumentException ถ้าไม่ใช่ไฟล์สำรองของแอปนี้ หรือรูปแบบไม่รองรับ
      */
     suspend fun restore(source: Uri): RestoreResult = withContext(Dispatchers.IO) {
-        // รอบที่ 1: อ่านคำอธิบายไฟล์และรายการ (ยังไม่แตะรูป)
+        // รอบที่ 1: อ่านคำอธิบายไฟล์ รายการ และรายชื่อหมวด (ยังไม่แตะรูป; ข้ามไฟล์ที่ไม่รู้จัก)
         var manifest: String? = null
         var csv: String? = null
+        var categoriesText: String? = null
         openInput(source).use { input ->
             ZipInputStream(input).use { zip ->
                 generateSequence { zip.nextEntry }.forEach { entry ->
                     when (entry.name) {
                         MANIFEST -> manifest = zip.readBytes().toString(Charsets.UTF_8)
                         TRANSACTIONS -> csv = zip.readBytes().toString(Charsets.UTF_8)
+                        CATEGORIES -> categoriesText = zip.readBytes().toString(Charsets.UTF_8)
                     }
                 }
             }
@@ -102,6 +111,16 @@ class BackupManager(
         val parsedManifest = BackupCodec.decodeManifest(manifest)
 
         val rows = BackupCodec.decodeBackup(csv)
+
+        // กู้คืนรายชื่อหมวดแบบรวม (ไม่ลบและไม่เรียงทับหมวดเดิม) และเก็บหมวดจากรายการเดิมเผื่อไฟล์สำรองรุ่นเก่าไม่มี categories.txt
+        val categoriesFromFile = categoriesText?.let(BackupCodec::decodeCategories).orEmpty()
+        if (categoriesFromFile.isNotEmpty()) {
+            categories.ensureExists(categoriesFromFile)
+        }
+        val rowCategories = rows.map { it.category }.distinct()
+        if (rowCategories.isNotEmpty()) {
+            categories.ensureExists(rowCategories)
+        }
 
         // เพิ่มรายการทีละตัว (slipKey ซ้ำ = ข้าม)
         val neededThumbnails = mutableSetOf<String>()
@@ -157,6 +176,7 @@ class BackupManager(
     private companion object {
         const val MANIFEST = "slip-tracker-backup.txt"
         const val TRANSACTIONS = "transactions.csv"
+        const val CATEGORIES = "categories.txt"
         const val THUMBNAIL_DIR = "thumbnails/"
         val SAFE_NAME = Regex("[A-Za-z0-9-]+\\.jpg")
     }

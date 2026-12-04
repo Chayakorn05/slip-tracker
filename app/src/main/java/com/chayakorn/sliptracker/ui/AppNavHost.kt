@@ -29,6 +29,7 @@ object Routes {
     const val ADD_SLIP = "add"
     const val MONTH = "month"
     const val DATA = "data"  // สำรอง / ส่งออก / กู้คืน (C1)
+    const val CATEGORIES = "categories"  // จัดการหมวดเอง (F4)
     const val UNCATEGORIZED = "uncategorized"  // รายการรอเลือกหมวด (E1)
     const val SEARCH = "search?from={${SearchViewModel.ARG_FROM}}&to={${SearchViewModel.ARG_TO}}"  // ค้นหา/กรอง (F2)
     const val EDIT = "edit/{${EditViewModel.ARG_ID}}"  // {id} = ส่วนที่เปลี่ยนได้ (argument)
@@ -137,7 +138,14 @@ fun AppNavHost(
         }
 
         composable(Routes.DATA) {
-            DataScreen(onBack = { navController.popBackStack() })
+            DataScreen(
+                onBack = { navController.popBackStack() },
+                onManageCategoriesClick = { navController.navigate(Routes.CATEGORIES) },
+            )
+        }
+
+        composable(Routes.CATEGORIES) {
+            CategoryScreen(onBack = { navController.popBackStack() })
         }
 
         composable(Routes.MONTH) {

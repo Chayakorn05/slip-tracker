@@ -2,6 +2,7 @@ package com.chayakorn.sliptracker.data
 
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.chayakorn.sliptracker.domain.DefaultCategories
 
 /**
  * Migration = คำสั่งย้ายข้อมูลจากโครงสร้างตารางเวอร์ชันเก่าไปเวอร์ชันใหม่ โดยไม่ให้ข้อมูลของผู้ใช้หาย
@@ -73,5 +74,50 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
 val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `transactions` ADD COLUMN `thumbnailFile` TEXT")
+    }
+}
+
+/**
+ * เติมหมวดเริ่มต้น 8 หมวดลงในตาราง categories
+ * ใช้ร่วมกันระหว่าง [MIGRATION_3_4] และ [AppDatabase.SEED_CALLBACK] (ตอนติดตั้งแอปใหม่)
+ */
+internal fun seedDefaultCategories(db: SupportSQLiteDatabase) {
+    DefaultCategories.SEEDS.forEach { seed ->
+        db.execSQL(
+            "INSERT OR IGNORE INTO `categories` (`name`, `sortOrder`, `isSystem`) VALUES (?, ?, ?)",
+            arrayOf<Any>(seed.name, seed.sortOrder, if (seed.isSystem) 1 else 0),
+        )
+    }
+}
+
+/**
+ * เวอร์ชัน 3 → 4 (F4): เพิ่มตาราง `categories` สำหรับจัดการหมวดเอง
+ *
+ * 1. สร้างตาราง `categories` ให้ตรงกับโครงสร้างของ [CategoryEntity]
+ * 2. เติมหมวดเริ่มต้น 8 หมวด (7 หมวดเดิม + "ไม่ระบุ")
+ * 3. เก็บหมวดที่มีอยู่ใน `transactions` แล้วไม่อยู่ในค่าเริ่มต้น (เช่น จากไฟล์สำรองเก่า) มาต่อท้ายด้วย `isSystem = 0`
+ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `categories` (`name` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `isSystem` INTEGER NOT NULL, PRIMARY KEY(`name`))",
+        )
+        seedDefaultCategories(db)
+
+        val defaultNames = DefaultCategories.ALL_NAMES.toSet()
+        val orphans = buildList {
+            db.query("SELECT DISTINCT `category` FROM `transactions` WHERE TRIM(`category`) != '' ORDER BY `category`").use { cursor ->
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(0)
+                    if (name !in defaultNames) add(name)
+                }
+            }
+        }
+        orphans.forEachIndexed { index, name ->
+            db.execSQL(
+                "INSERT OR IGNORE INTO `categories` (`name`, `sortOrder`, `isSystem`) VALUES (?, ?, 0)",
+                arrayOf<Any>(name, DefaultCategories.SEEDS.size + index),
+            )
+        }
     }
 }

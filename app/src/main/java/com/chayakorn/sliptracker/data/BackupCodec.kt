@@ -62,6 +62,23 @@ object BackupCodec {
         return BackupManifest(format = format, count = count, monthlyBudgetSatang = budget)
     }
 
+    /** เขียนรายชื่อหมวดเรียงตามลำดับ ทีละบรรทัด (UTF-8) สำหรับไฟล์ categories.txt ใน .zip (F4) */
+    fun encodeCategories(categories: List<String>): String = buildString {
+        categories.forEach { name ->
+            val trimmed = name.trim()
+            if (trimmed.isNotEmpty()) appendLine(trimmed)
+        }
+    }
+
+    /** อ่านรายชื่อหมวดจาก categories.txt (ตัด BOM และบรรทัดว่าง คงลำดับเดิม) */
+    fun decodeCategories(text: String): List<String> =
+        text.removePrefix(BOM)
+            .lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .toList()
+
     /**
      * คอลัมน์ของไฟล์สำรอง ไม่มี id (ให้ฐานข้อมูลสร้างใหม่ตอนกู้คืน)
      * และไม่มี imageUri (Uri ของ Photo Picker ใช้ได้แค่ชั่วคราว เอาไปเครื่องอื่นก็เปิดไม่ได้)

@@ -3,15 +3,19 @@ package com.chayakorn.sliptracker.ui
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.chayakorn.sliptracker.data.CategoryRepository
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.AmountInput
+import com.chayakorn.sliptracker.domain.DEFAULT_CATEGORIES
 import com.chayakorn.sliptracker.domain.UNCATEGORIZED
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
@@ -52,8 +56,12 @@ data class EditUiState(
 @HiltViewModel
 class EditViewModel @Inject constructor(
     private val repository: TransactionRepository,
+    categoryRepository: CategoryRepository,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
+
+    val categories: StateFlow<List<String>> = categoryRepository.observeCategoryNames()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DEFAULT_CATEGORIES)
 
     // checkNotNull = ถ้าไม่มี id แปลว่าเรียกหน้านี้ผิดวิธี ให้ crash พร้อมข้อความชัด ๆ ดีกว่าทำงานผิดเงียบ ๆ
     private val id: Long = checkNotNull(savedStateHandle[ARG_ID]) { "EditViewModel ต้องมี argument \"$ARG_ID\"" }

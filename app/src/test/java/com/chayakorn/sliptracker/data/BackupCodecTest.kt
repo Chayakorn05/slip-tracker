@@ -110,4 +110,13 @@ class BackupCodecTest {
         }
         assertTrue(ex.message!!.contains("99"))
     }
+
+    @Test
+    fun `categories round trip keeps Thai names in order and ignores blanks or duplicates`() {
+        val encoded = BackupCodec.encodeCategories(listOf("อาหาร", "กาแฟ", "โอนเข้าบัญชีตัวเอง", "ไม่ระบุ"))
+        assertEquals("อาหาร\nกาแฟ\nโอนเข้าบัญชีตัวเอง\nไม่ระบุ\n", encoded)
+
+        val decoded = BackupCodec.decodeCategories("\uFEFFอาหาร\r\n\r\n กาแฟ \nอาหาร\nโอนเข้าบัญชีตัวเอง\nไม่ระบุ\n")
+        assertEquals(listOf("อาหาร", "กาแฟ", "โอนเข้าบัญชีตัวเอง", "ไม่ระบุ"), decoded)
+    }
 }

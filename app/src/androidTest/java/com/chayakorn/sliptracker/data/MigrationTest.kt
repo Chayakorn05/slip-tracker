@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.chayakorn.sliptracker.domain.DefaultCategories
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -98,6 +99,69 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate3To4_createsCategoriesSeedsDefaultsAndImportsOrphans() {
+        helper.createDatabase(dbName, 3).use { db ->
+            db.execSQL(
+                "INSERT INTO transactions (id, slipKey, txnTime, amountSatang, category, receiver, note, imageUri, createdAt, thumbnailFile) " +
+                    "VALUES (1, 'qr:1', 1000, 5000, 'อาหาร', NULL, 'ข้าว', NULL, 99, NULL)",
+            )
+            db.execSQL(
+                "INSERT INTO transactions (id, slipKey, txnTime, amountSatang, category, receiver, note, imageUri, createdAt, thumbnailFile) " +
+                    "VALUES (2, 'qr:2', 2000, 6500, 'กาแฟ', NULL, 'ลาเต้', NULL, 100, NULL)",
+            )
+            db.execSQL(
+                "INSERT INTO transactions (id, slipKey, txnTime, amountSatang, category, receiver, note, imageUri, createdAt, thumbnailFile) " +
+                    "VALUES (3, 'qr:3', 3000, 7000, 'กาแฟ', NULL, 'อเมริกาโน่', NULL, 101, NULL)",
+            )
+        }
+
+        helper.runMigrationsAndValidate(dbName, 4, true, MIGRATION_3_4).use { db ->
+            val categories = buildList {
+                db.query("SELECT name, sortOrder, isSystem FROM categories ORDER BY sortOrder, name").use { c ->
+                    while (c.moveToNext()) {
+                        add(Triple(c.getString(0), c.getInt(1), c.getInt(2) != 0))
+                    }
+                }
+            }
+            val expected = DefaultCategories.SEEDS.map { Triple(it.name, it.sortOrder, it.isSystem) } +
+                Triple("กาแฟ", DefaultCategories.SEEDS.size, false)
+            assertEquals(expected, categories)
+
+            // รายการเดิมต้องยังอยู่ครบเหมือนเดิมไม่ถูกแก้ไข
+            val txRows = buildList {
+                db.query("SELECT id, slipKey, amountSatang, category, note FROM transactions ORDER BY id").use { c ->
+                    while (c.moveToNext()) {
+                        add(listOf(c.getLong(0), c.getString(1), c.getLong(2), c.getString(3), c.getString(4)))
+                    }
+                }
+            }
+            assertEquals(
+                listOf(
+                    listOf(1L, "qr:1", 5000L, "อาหาร", "ข้าว"),
+                    listOf(2L, "qr:2", 6500L, "กาแฟ", "ลาเต้"),
+                    listOf(3L, "qr:3", 7000L, "กาแฟ", "อเมริกาโน่"),
+                ),
+                txRows,
+            )
+        }
+    }
+
+    @Test
+    fun freshDatabaseWithSeedCallback_seedsDefaultCategories() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .addCallback(AppDatabase.SEED_CALLBACK)
+            .build()
+        try {
+            val categories = db.categoryDao().getAll()
+            val expected = DefaultCategories.SEEDS.map { CategoryEntity(it.name, it.sortOrder, it.isSystem) }
+            assertEquals(expected, categories)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun migratedDatabase_opensWithRoomAndDaoWorks() = runBlocking {
         helper.createDatabase(dbName, 1).use { db -> insertV1(db, 7, "qr:Z", 89.0) }
 
@@ -108,10 +172,11 @@ class MigrationTest {
             .build()
         try {
             val dao = db.transactionDao()
-            // ผ่านทั้ง 1→2 และ 2→3: ยอดแปลงเป็นสตางค์ และยังไม่มีรูปย่อ
+            // ผ่าน 1→2→3→4: ยอดแปลงเป็นสตางค์, ยังไม่มีรูปย่อ, และตาราง categories มีค่าเริ่มต้นครบ
             assertEquals(8900L, dao.findBySlipKey("qr:Z")!!.amountSatang)
             assertNull(dao.findBySlipKey("qr:Z")!!.thumbnailFile)
             assertNull(dao.findBySlipKey("qr:missing"))
+            assertEquals(DefaultCategories.ALL_NAMES, db.categoryDao().getAll().map { it.name })
         } finally {
             db.close()
         }
