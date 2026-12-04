@@ -36,6 +36,7 @@ import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.ChartMath
 import com.chayakorn.sliptracker.domain.ThaiDateFormat
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -47,6 +48,7 @@ fun MonthScreen(
     onBack: () -> Unit,
     onTransactionClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onSearchClick: (YearMonth) -> Unit = {},
     viewModel: MonthViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -55,9 +57,20 @@ fun MonthScreen(
     var showBudgetDialog by rememberSaveable { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        ScreenHeader(title = "สรุปเดือน", onBack = onBack, modifier = Modifier.padding(top = 8.dp))
-
         val current = state
+        ScreenHeader(
+            title = "สรุปเดือน",
+            onBack = onBack,
+            modifier = Modifier.padding(top = 8.dp),
+            actions = {
+                current?.month?.let { month ->
+                    TextButton(onClick = { onSearchClick(month) }) {
+                        Text("ค้นหา")
+                    }
+                }
+            },
+        )
+
         if (current == null) {
             Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()

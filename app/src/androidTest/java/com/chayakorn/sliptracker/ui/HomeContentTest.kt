@@ -275,4 +275,27 @@ class HomeContentTest {
         composeRule.onNodeWithText("อ่านยอดไม่ได้ (3) — ตรวจเอง").assertIsDisplayed().performClick()
         assertTrue(clicked)
     }
+
+    @Test
+    fun searchButton_triggersCallback() {
+        var searchClicked = false
+
+        composeRule.setContent {
+            SlipTrackerTheme {
+                HomeContent(
+                    today = TodayUiState(date = testDate, items = emptyList()),
+                    budget = null,
+                    message = null,
+                    onAddSlipClick = {},
+                    onMonthClick = {},
+                    onDataClick = {},
+                    onTransactionClick = {},
+                    onSearchClick = { searchClicked = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("ค้นหา").assertIsDisplayed().performClick()
+        assertTrue(searchClicked)
+    }
 }

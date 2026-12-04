@@ -180,7 +180,7 @@ fun TransactionFormFields(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SlipDatePickerDialog(
+fun SlipDatePickerDialog(
     initial: LocalDate,
     onConfirm: (LocalDate) -> Unit,
     onDismiss: () -> Unit,

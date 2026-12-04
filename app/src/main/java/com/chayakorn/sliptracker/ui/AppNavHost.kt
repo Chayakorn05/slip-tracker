@@ -18,6 +18,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import java.time.LocalDate
 
 /**
  * ชื่อหน้าจอ (route) ทั้งหมดของแอป
@@ -29,7 +30,17 @@ object Routes {
     const val MONTH = "month"
     const val DATA = "data"  // สำรอง / ส่งออก / กู้คืน (C1)
     const val UNCATEGORIZED = "uncategorized"  // รายการรอเลือกหมวด (E1)
+    const val SEARCH = "search?from={${SearchViewModel.ARG_FROM}}&to={${SearchViewModel.ARG_TO}}"  // ค้นหา/กรอง (F2)
     const val EDIT = "edit/{${EditViewModel.ARG_ID}}"  // {id} = ส่วนที่เปลี่ยนได้ (argument)
+
+    fun search(from: LocalDate? = null, to: LocalDate? = null): String = buildString {
+        append("search")
+        val params = listOfNotNull(
+            from?.let { "${SearchViewModel.ARG_FROM}=$it" },
+            to?.let { "${SearchViewModel.ARG_TO}=$it" },
+        )
+        if (params.isNotEmpty()) append("?").append(params.joinToString("&"))
+    }
 
     fun edit(id: Long) = "edit/$id"
 }
@@ -106,6 +117,7 @@ fun AppNavHost(
                 onMonthClick = { navController.navigate(Routes.MONTH) },
                 onDataClick = { navController.navigate(Routes.DATA) },
                 onTransactionClick = { id -> navController.navigate(Routes.edit(id)) },
+                onSearchClick = { navController.navigate(Routes.search()) },
             )
         }
 
@@ -130,6 +142,30 @@ fun AppNavHost(
 
         composable(Routes.MONTH) {
             MonthScreen(
+                onBack = { navController.popBackStack() },
+                onTransactionClick = { id -> navController.navigate(Routes.edit(id)) },
+                onSearchClick = { month ->
+                    navController.navigate(Routes.search(from = month.atDay(1), to = month.atEndOfMonth()))
+                },
+            )
+        }
+
+        composable(
+            route = Routes.SEARCH,
+            arguments = listOf(
+                navArgument(SearchViewModel.ARG_FROM) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument(SearchViewModel.ARG_TO) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
+        ) {
+            SearchScreen(
                 onBack = { navController.popBackStack() },
                 onTransactionClick = { id -> navController.navigate(Routes.edit(id)) },
             )
