@@ -102,6 +102,20 @@ fun MonthScreen(
             item { MonthTotalCard(totalSatang = current.totalSatang, count = current.count) }
             item { BudgetSection(current, onEditClick = { showBudgetDialog = true }) }
 
+            val categoryBudgetStatuses = current.categoryBudgetStatuses
+            if (categoryBudgetStatuses.isNotEmpty()) {
+                item(key = "cat-budget-title") { SectionTitle("งบรายหมวด") }
+                items(categoryBudgetStatuses, key = { "cat-budget-${it.category}" }) { entry ->
+                    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                        BudgetProgress(
+                            status = entry.status,
+                            title = entry.category,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
+                }
+            }
+
             if (current.items.isEmpty()) {
                 item {
                     Text(

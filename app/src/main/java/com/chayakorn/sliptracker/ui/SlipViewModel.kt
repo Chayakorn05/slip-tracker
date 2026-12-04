@@ -131,6 +131,9 @@ class SlipViewModel @Inject constructor(
     /** เดือนของสลิปรายจ่ายที่บันทึกในชุดนี้ ไว้เช็กงบตอนจบ (C6) */
     private var savedMonths: Set<YearMonth> = emptySet()
 
+    /** หมวดรายจ่ายที่บันทึกในชุดนี้แยกตามเดือน ไว้เช็กงบรายหมวดตอนจบ (F5) */
+    private var savedCategoriesByMonth: Map<YearMonth, Set<String>> = emptyMap()
+
     /** ฟอร์มที่กู้คืนมา รอเติมกลับหลังอ่านสลิปใบปัจจุบันเสร็จ (null = ไม่มี) */
     private var pendingDraft: SlipDraft? = null
 
@@ -156,6 +159,7 @@ class SlipViewModel @Inject constructor(
         usedAutoImport = false
         batchBanner = null
         savedMonths = emptySet()
+        savedCategoriesByMonth = emptyMap()
         pendingDraft = null
         saveProgress()
         processCurrent()
@@ -175,10 +179,11 @@ class SlipViewModel @Inject constructor(
     private fun finishWithSummary() {
         clearSavedState()  // จบคิวแล้ว ไม่ต้องกู้คืนอะไรอีก
         val months = if (usedAutoImport) autoSummary.spendingMonths else savedMonths
+        val categoriesByMonth = if (usedAutoImport) autoSummary.spendingCategoriesByMonth else savedCategoriesByMonth
         val summaryLine = if (usedAutoImport) autoSummary.toMessage() else summary.toMessage()
         viewModelScope.launch {
             // ต่อข้อความเตือนงบ (ถ้ามี) ไว้บรรทัดถัดจากข้อความสรุป
-            val message = (listOf(summaryLine) + slipImporter.budgetAlerts(months)).joinToString("\n")
+            val message = (listOf(summaryLine) + slipImporter.budgetAlerts(months, categoriesByMonth)).joinToString("\n")
             _uiState.value = SlipUiState(finished = true, message = message)
         }
     }
@@ -194,6 +199,7 @@ class SlipViewModel @Inject constructor(
         savedState[KEY_SUM_SKIPPED] = summary.skipped
         savedState[KEY_SUM_DUPLICATES] = summary.duplicates
         savedState[KEY_SUM_MONTHS] = ArrayList(savedMonths.map { it.toString() })  // เช่น "2026-11"
+        savedState[KEY_SUM_CATEGORIES_BY_MONTH] = encodeCategoriesByMonth(savedCategoriesByMonth)
         savedState[KEY_USED_AUTO_IMPORT] = usedAutoImport
         savedState[KEY_AUTO_SAVED] = autoSummary.saved
         savedState[KEY_AUTO_TOTAL] = autoSummary.savedTotalSatang
@@ -203,6 +209,7 @@ class SlipViewModel @Inject constructor(
         savedState[KEY_AUTO_FAILED] = autoSummary.failed
         savedState[KEY_AUTO_SKIPPED] = autoSummary.skipped
         savedState[KEY_AUTO_MONTHS] = ArrayList(autoSummary.spendingMonths.map { it.toString() })
+        savedState[KEY_AUTO_CATEGORIES_BY_MONTH] = encodeCategoriesByMonth(autoSummary.spendingCategoriesByMonth)
         savedState[KEY_BATCH_BANNER] = batchBanner
     }
 
@@ -236,6 +243,7 @@ class SlipViewModel @Inject constructor(
             duplicates = savedState[KEY_SUM_DUPLICATES] ?: 0,
         )
         savedMonths = savedState.get<ArrayList<String>>(KEY_SUM_MONTHS).orEmpty().map(YearMonth::parse).toSet()
+        savedCategoriesByMonth = decodeCategoriesByMonth(savedState.get<ArrayList<String>>(KEY_SUM_CATEGORIES_BY_MONTH))
         usedAutoImport = savedState[KEY_USED_AUTO_IMPORT] ?: false
         autoSummary = AutoImportSummary(
             saved = savedState[KEY_AUTO_SAVED] ?: 0,
@@ -246,6 +254,7 @@ class SlipViewModel @Inject constructor(
             failed = savedState[KEY_AUTO_FAILED] ?: 0,
             skipped = savedState[KEY_AUTO_SKIPPED] ?: 0,
             spendingMonths = savedState.get<ArrayList<String>>(KEY_AUTO_MONTHS).orEmpty().map(YearMonth::parse).toSet(),
+            spendingCategoriesByMonth = decodeCategoriesByMonth(savedState.get<ArrayList<String>>(KEY_AUTO_CATEGORIES_BY_MONTH)),
         )
         batchBanner = savedState[KEY_BATCH_BANNER]
 
@@ -382,7 +391,13 @@ class SlipViewModel @Inject constructor(
                     is TransactionRepository.AddResult.Added -> {
                         slipImporter.recordSenderIfPresent(state.parsedSender)
                         val month = YearMonth.from(dateTime)
-                        if (isSpending(entity.category)) savedMonths = savedMonths + month
+                        if (isSpending(entity.category)) {
+                            savedMonths = savedMonths + month
+                            if (entity.category != UNCATEGORIZED) {
+                                val existing = savedCategoriesByMonth[month].orEmpty()
+                                savedCategoriesByMonth = savedCategoriesByMonth + (month to (existing + entity.category))
+                            }
+                        }
                         summary = summary.withSaved(amount)
                         autoSummary = autoSummary.withSaved(amount, entity.category, month)
                     }
@@ -503,6 +518,24 @@ class SlipViewModel @Inject constructor(
         }
     }
 
+    private fun encodeCategoriesByMonth(map: Map<YearMonth, Set<String>>): ArrayList<String> =
+        ArrayList(map.flatMap { (month, cats) -> cats.map { "$month\t$it" } })
+
+    private fun decodeCategoriesByMonth(entries: List<String>?): Map<YearMonth, Set<String>> {
+        if (entries.isNullOrEmpty()) return emptyMap()
+        val result = mutableMapOf<YearMonth, MutableSet<String>>()
+        for (entry in entries) {
+            val tab = entry.indexOf('\t')
+            if (tab <= 0) continue
+            val month = runCatching { YearMonth.parse(entry.substring(0, tab)) }.getOrNull() ?: continue
+            val category = entry.substring(tab + 1)
+            if (category.isNotEmpty()) {
+                result.getOrPut(month) { mutableSetOf() }.add(category)
+            }
+        }
+        return result
+    }
+
     /** ชื่อ key ใน SavedStateHandle (private const = ค่าคงที่ใช้ได้เฉพาะในคลาสนี้) */
     private companion object {
         const val KEY_QUEUE = "queue"
@@ -512,6 +545,7 @@ class SlipViewModel @Inject constructor(
         const val KEY_SUM_SKIPPED = "sum_skipped"
         const val KEY_SUM_DUPLICATES = "sum_duplicates"
         const val KEY_SUM_MONTHS = "sum_months"
+        const val KEY_SUM_CATEGORIES_BY_MONTH = "sum_categories_by_month"
         const val KEY_USED_AUTO_IMPORT = "used_auto_import"
         const val KEY_AUTO_SAVED = "auto_saved"
         const val KEY_AUTO_TOTAL = "auto_total"
@@ -521,6 +555,7 @@ class SlipViewModel @Inject constructor(
         const val KEY_AUTO_FAILED = "auto_failed"
         const val KEY_AUTO_SKIPPED = "auto_skipped"
         const val KEY_AUTO_MONTHS = "auto_months"
+        const val KEY_AUTO_CATEGORIES_BY_MONTH = "auto_categories_by_month"
         const val KEY_BATCH_BANNER = "batch_banner"
         const val KEY_DRAFT_INDEX = "draft_index"
         const val KEY_DRAFT_SLIP_KEY = "draft_slip_key"

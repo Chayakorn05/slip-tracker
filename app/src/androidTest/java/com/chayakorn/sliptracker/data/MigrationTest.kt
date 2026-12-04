@@ -147,6 +147,50 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate4To5_addsNullableBudgetColumnAndKeepsExistingCategoriesAndRows() {
+        helper.createDatabase(dbName, 4).use { db ->
+            db.execSQL("INSERT INTO categories (name, sortOrder, isSystem) VALUES ('อาหาร', 0, 0)")
+            db.execSQL("INSERT INTO categories (name, sortOrder, isSystem) VALUES ('กาแฟ', 1, 0)")
+            db.execSQL("INSERT INTO categories (name, sortOrder, isSystem) VALUES ('ไม่ระบุ', 2, 1)")
+            db.execSQL(
+                "INSERT INTO transactions (id, slipKey, txnTime, amountSatang, category, receiver, note, imageUri, createdAt, thumbnailFile) " +
+                    "VALUES (1, 'qr:4to5', 5000, 12000, 'กาแฟ', NULL, 'ลาเต้', NULL, 200, NULL)",
+            )
+        }
+
+        helper.runMigrationsAndValidate(dbName, 5, true, MIGRATION_4_5).use { db ->
+            val categories = buildList {
+                db.query("SELECT name, sortOrder, isSystem, budgetSatang FROM categories ORDER BY sortOrder").use { c ->
+                    while (c.moveToNext()) {
+                        add(
+                            CategoryEntity(
+                                name = c.getString(0),
+                                sortOrder = c.getInt(1),
+                                isSystem = c.getInt(2) != 0,
+                                budgetSatang = if (c.isNull(3)) null else c.getLong(3),
+                            ),
+                        )
+                    }
+                }
+            }
+            assertEquals(
+                listOf(
+                    CategoryEntity("อาหาร", sortOrder = 0, isSystem = false, budgetSatang = null),
+                    CategoryEntity("กาแฟ", sortOrder = 1, isSystem = false, budgetSatang = null),
+                    CategoryEntity("ไม่ระบุ", sortOrder = 2, isSystem = true, budgetSatang = null),
+                ),
+                categories,
+            )
+
+            db.query("SELECT amountSatang, category FROM transactions WHERE slipKey = 'qr:4to5'").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(12000L, c.getLong(0))
+                assertEquals("กาแฟ", c.getString(1))
+            }
+        }
+    }
+
+    @Test
     fun freshDatabaseWithSeedCallback_seedsDefaultCategories() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
@@ -172,11 +216,13 @@ class MigrationTest {
             .build()
         try {
             val dao = db.transactionDao()
-            // ผ่าน 1→2→3→4: ยอดแปลงเป็นสตางค์, ยังไม่มีรูปย่อ, และตาราง categories มีค่าเริ่มต้นครบ
+            // ผ่าน 1→2→3→4→5: ยอดแปลงเป็นสตางค์, ยังไม่มีรูปย่อ, ตาราง categories มีค่าเริ่มต้นครบและงบเป็น null
             assertEquals(8900L, dao.findBySlipKey("qr:Z")!!.amountSatang)
             assertNull(dao.findBySlipKey("qr:Z")!!.thumbnailFile)
             assertNull(dao.findBySlipKey("qr:missing"))
-            assertEquals(DefaultCategories.ALL_NAMES, db.categoryDao().getAll().map { it.name })
+            val categories = db.categoryDao().getAll()
+            assertEquals(DefaultCategories.ALL_NAMES, categories.map { it.name })
+            assertTrue(categories.all { it.budgetSatang == null })
         } finally {
             db.close()
         }

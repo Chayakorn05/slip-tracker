@@ -121,3 +121,14 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         }
     }
 }
+
+/**
+ * เวอร์ชัน 4 → 5 (F5): เพิ่มคอลัมน์ `budgetSatang` (nullable) ในตาราง `categories` สำหรับงบรายหมวด
+ *
+ * แถวหมวดเดิมทั้งหมดจะได้ค่า NULL (ยังไม่ได้ตั้งงบ)
+ */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `categories` ADD COLUMN `budgetSatang` INTEGER")
+    }
+}

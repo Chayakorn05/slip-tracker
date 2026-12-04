@@ -75,6 +75,9 @@ object CategoryRules {
         if (normalized.isEmpty()) {
             return "กรุณากรอกชื่อหมวด"
         }
+        if (raw.any { it == '\t' || it == '\n' || it == '\r' }) {
+            return "ชื่อหมวดห้ามมีแท็บหรือขึ้นบรรทัดใหม่"
+        }
         if (normalized.length > MAX_NAME_LENGTH) {
             return "ชื่อหมวดต้องไม่เกิน $MAX_NAME_LENGTH ตัวอักษร"
         }

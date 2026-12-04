@@ -99,6 +99,18 @@ interface TransactionDao {
     )
     fun observeCategoryTotals(start: Long, end: Long): Flow<List<CategoryTotal>>
 
+    /** ยอดรวมแยกตามหมวดในช่วงเวลาแบบอ่านครั้งเดียว (ใช้คำนวณแจ้งเตือนงบรายหมวด F5) */
+    @Query(
+        """
+        SELECT category, SUM(amountSatang) AS totalSatang, COUNT(*) AS count
+        FROM transactions
+        WHERE txnTime >= :start AND txnTime < :end
+        GROUP BY category
+        ORDER BY totalSatang DESC
+        """,
+    )
+    suspend fun categoryTotals(start: Long, end: Long): List<CategoryTotal>
+
     /**
      * ยอดรวมในช่วงเวลา ไม่นับหมวด excludedCategory (งบประมาณ C6)
      * COALESCE(x, 0) = ถ้า x เป็น NULL ให้ใช้ 0 แทน (SUM ของ 0 แถวได้ NULL ไม่ใช่ 0)

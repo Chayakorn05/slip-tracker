@@ -107,4 +107,27 @@ class AutoImportSummaryTest {
             summary.toMessage(),
         )
     }
+
+    @Test
+    fun `spendingCategoriesByMonth tracks spending categories and excludes own transfer and uncategorized`() {
+        val dec = YearMonth.of(2026, 12)
+        val summary = AutoImportSummary()
+            .record(AutoImportOutcome.Saved(amountSatang = 50_000L, category = OWN_TRANSFER, txnMonth = oct))
+            .record(AutoImportOutcome.Saved(amountSatang = 12_000L, category = UNCATEGORIZED, txnMonth = nov))
+            .record(AutoImportOutcome.Saved(amountSatang = 8_000L, category = "อาหาร", txnMonth = dec))
+            .record(AutoImportOutcome.Saved(amountSatang = 4_000L, category = "กาแฟ", txnMonth = dec))
+            .record(AutoImportOutcome.Saved(amountSatang = 2_000L, category = "อาหาร", txnMonth = dec))
+            .record(AutoImportOutcome.Duplicate)
+            .record(AutoImportOutcome.NoAmount)
+            .record(AutoImportOutcome.Failed)
+
+        // ต.ค. มีแต่โอนเข้าบัญชีตัวเอง → ไม่อยู่ทั้ง spendingMonths และ spendingCategoriesByMonth
+        assertFalse(oct in summary.spendingMonths)
+        // พ.ย. มีแต่ "ไม่ระบุ" → อยู่ใน spendingMonths (เพื่อเช็กงบรวม) แต่ไม่อยู่ใน spendingCategoriesByMonth
+        assertTrue(nov in summary.spendingMonths)
+        assertEquals(null, summary.spendingCategoriesByMonth[nov])
+        // ธ.ค. มีหมวดอาหารและกาแฟ
+        assertEquals(setOf(nov, dec), summary.spendingMonths)
+        assertEquals(mapOf(dec to setOf("อาหาร", "กาแฟ")), summary.spendingCategoriesByMonth)
+    }
 }

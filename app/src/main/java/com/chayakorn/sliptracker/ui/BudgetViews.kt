@@ -65,29 +65,36 @@ fun BudgetProgress(status: BudgetStatus, title: String, modifier: Modifier = Mod
 }
 
 /**
- * กล่องตั้งงบประมาณรายเดือน
+ * กล่องตั้งงบประมาณรายเดือน (ใช้ทั้งงบรวมทั้งเดือน C6 และงบรายหมวด F5)
  *
  * @param currentSatang งบเดิม (null = ยังไม่ได้ตั้ง)
  * @param onSave งบใหม่หน่วยสตางค์ (null = ลบงบ)
+ * @param title หัวข้อของกล่องโต้ตอบ
+ * @param description คำอธิบายใต้หัวข้อ
+ * @param warningMessage ฟังก์ชันสร้างข้อความเตือนแบบไม่บล็อก (เช่น เตือนเมื่องบรายหมวดรวมเกินงบรวม)
  */
 @Composable
 fun BudgetDialog(
     currentSatang: Long?,
     onSave: (Long?) -> Unit,
     onDismiss: () -> Unit,
+    title: String = "งบประมาณต่อเดือน",
+    description: String = "ใช้กับทุกเดือน แอปจะเตือนหลังบันทึกสลิปเมื่อใช้ถึง ${BudgetStatus.NEAR_PERCENT}% และเมื่อเกินงบ",
+    warningMessage: (Long) -> String? = { null },
 ) {
     // rememberSaveable = ค่าที่พิมพ์ไว้ไม่หายตอนหมุนจอ
     var text by rememberSaveable { mutableStateOf(currentSatang?.let(AmountInput::formatForInput) ?: "") }
     val parsed = AmountInput.parse(text)
     val invalid = text.isNotBlank() && parsed == null
+    val warning = parsed?.let(warningMessage)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("งบประมาณต่อเดือน") },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "ใช้กับทุกเดือน แอปจะเตือนหลังบันทึกสลิปเมื่อใช้ถึง ${BudgetStatus.NEAR_PERCENT}% และเมื่อเกินงบ",
+                    description,
                     style = MaterialTheme.typography.bodySmall,
                 )
                 OutlinedTextField(
@@ -99,6 +106,13 @@ fun BudgetDialog(
                     supportingText = { if (invalid) Text("ใส่ตัวเลขมากกว่า 0 ทศนิยมไม่เกิน 2 ตำแหน่ง") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
+                if (warning != null) {
+                    Text(
+                        text = warning,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         },
         confirmButton = {

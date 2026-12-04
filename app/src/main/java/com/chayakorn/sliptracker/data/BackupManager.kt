@@ -21,6 +21,7 @@ import java.util.zip.ZipOutputStream
  *   slip-tracker-backup.txt  = บอกว่าเป็นไฟล์ของแอปนี้, รูปแบบเวอร์ชันไหน และงบรายเดือน (C6.1)
  *   transactions.csv          = ทุกรายการ (BackupCodec)
  *   categories.txt            = รายชื่อหมวดหมู่เรียงตามลำดับ (F4)
+ *   category_budgets.txt      = งบรายหมวดในรูปแบบ name<TAB>budgetSatang (F5)
  *   thumbnails/<ชื่อไฟล์>.jpg = รูปย่อของสลิป
  */
 class BackupManager(
@@ -57,7 +58,13 @@ class BackupManager(
     /** เขียนไฟล์สำรอง .zip คืนจำนวนรายการ */
     suspend fun backup(target: Uri): Int = withContext(Dispatchers.IO) {
         val all = repository.getAll()
-        val categoryNames = categories.getAll().map { it.name }
+        val allCategories = categories.getAll()
+        val categoryNames = allCategories.map { it.name }
+        val categoryBudgets = allCategories
+            .mapNotNull { cat ->
+                cat.budgetSatang?.takeIf { it > 0L && !cat.isSystem }?.let { cat.name to it }
+            }
+            .toMap()
         val budget = settings?.getMonthlyBudget()
         ZipOutputStream(openOutput(target)).use { zip ->
             zip.putNextEntry(ZipEntry(MANIFEST))
@@ -70,6 +77,10 @@ class BackupManager(
 
             zip.putNextEntry(ZipEntry(CATEGORIES))
             zip.write(BackupCodec.encodeCategories(categoryNames).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry(CATEGORY_BUDGETS))
+            zip.write(BackupCodec.encodeCategoryBudgets(categoryBudgets).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
 
             // ใส่เฉพาะรูปย่อที่มีไฟล์อยู่จริง
@@ -96,6 +107,7 @@ class BackupManager(
         var manifest: String? = null
         var csv: String? = null
         var categoriesText: String? = null
+        var categoryBudgetsText: String? = null
         openInput(source).use { input ->
             ZipInputStream(input).use { zip ->
                 generateSequence { zip.nextEntry }.forEach { entry ->
@@ -103,6 +115,7 @@ class BackupManager(
                         MANIFEST -> manifest = zip.readBytes().toString(Charsets.UTF_8)
                         TRANSACTIONS -> csv = zip.readBytes().toString(Charsets.UTF_8)
                         CATEGORIES -> categoriesText = zip.readBytes().toString(Charsets.UTF_8)
+                        CATEGORY_BUDGETS -> categoryBudgetsText = zip.readBytes().toString(Charsets.UTF_8)
                     }
                 }
             }
@@ -120,6 +133,12 @@ class BackupManager(
         val rowCategories = rows.map { it.category }.distinct()
         if (rowCategories.isNotEmpty()) {
             categories.ensureExists(rowCategories)
+        }
+
+        // กู้คืนงบรายหมวดเฉพาะหมวดที่มีอยู่แล้วและยังไม่มีงบ (F5: แบบรวม ไม่ทับของเดิม)
+        val categoryBudgetsFromFile = categoryBudgetsText?.let(BackupCodec::decodeCategoryBudgets).orEmpty()
+        if (categoryBudgetsFromFile.isNotEmpty()) {
+            categories.setBudgetsIfUnset(categoryBudgetsFromFile)
         }
 
         // เพิ่มรายการทีละตัว (slipKey ซ้ำ = ข้าม)
@@ -177,6 +196,7 @@ class BackupManager(
         const val MANIFEST = "slip-tracker-backup.txt"
         const val TRANSACTIONS = "transactions.csv"
         const val CATEGORIES = "categories.txt"
+        const val CATEGORY_BUDGETS = "category_budgets.txt"
         const val THUMBNAIL_DIR = "thumbnails/"
         val SAFE_NAME = Regex("[A-Za-z0-9-]+\\.jpg")
     }

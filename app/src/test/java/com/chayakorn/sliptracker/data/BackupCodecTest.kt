@@ -1,5 +1,7 @@
 package com.chayakorn.sliptracker.data
 
+import com.chayakorn.sliptracker.domain.OWN_TRANSFER
+import com.chayakorn.sliptracker.domain.UNCATEGORIZED
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -118,5 +120,48 @@ class BackupCodecTest {
 
         val decoded = BackupCodec.decodeCategories("\uFEFFอาหาร\r\n\r\n กาแฟ \nอาหาร\nโอนเข้าบัญชีตัวเอง\nไม่ระบุ\n")
         assertEquals(listOf("อาหาร", "กาแฟ", "โอนเข้าบัญชีตัวเอง", "ไม่ระบุ"), decoded)
+    }
+
+    @Test
+    fun `category budgets round trip preserves valid budgets and skips invalid or system entries`() {
+        val encoded = BackupCodec.encodeCategoryBudgets(
+            mapOf(
+                "อาหาร" to 300_000L,
+                "กาแฟ" to 150_050L,
+                "ศูนย์" to 0L,
+                "ติดลบ" to -100L,
+                "มี\tแท็บ" to 50_000L,
+                "ขึ้น\nบรรทัด" to 50_000L,
+                OWN_TRANSFER to 500_000L,
+                UNCATEGORIZED to 100_000L,
+            ),
+        )
+        assertEquals("อาหาร\t300000\nกาแฟ\t150050\n", encoded)
+        assertEquals(
+            mapOf("อาหาร" to 300_000L, "กาแฟ" to 150_050L),
+            BackupCodec.decodeCategoryBudgets(encoded),
+        )
+    }
+
+    @Test
+    fun `decodeCategoryBudgets handles BOM, CRLF, and ignores malformed or system lines`() {
+        val raw = "\uFEFF" +
+            "อาหาร\t300000\r\n" +
+            "\r\n" +
+            "ไม่มีแท็บ\n" +
+            "มีแท็บเกิน\t100\t200\n" +
+            "\t100000\n" +
+            "เดินทาง\tabc\n" +
+            "เดินทาง\t100.50\n" +
+            "เดินทาง\t0\n" +
+            "เดินทาง\t-500\n" +
+            "$OWN_TRANSFER\t400000\n" +
+            "$UNCATEGORIZED\t100000\n" +
+            " กาแฟ \t 120000 \n"
+
+        assertEquals(
+            mapOf("อาหาร" to 300_000L, "กาแฟ" to 120_000L),
+            BackupCodec.decodeCategoryBudgets(raw),
+        )
     }
 }

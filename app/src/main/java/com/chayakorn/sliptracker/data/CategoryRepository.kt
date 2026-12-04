@@ -24,6 +24,18 @@ class CategoryRepository(
 
     fun observeCounts(): Flow<Map<String, Int>> = dao.observeCounts()
 
+    /** งบรายเดือนเฉพาะหมวดที่ตั้งงบไว้ (> 0) และไม่ใช่หมวดระบบ (F5) */
+    fun observeBudgets(): Flow<Map<String, Long>> = dao.observeAll().map { list ->
+        buildMap {
+            for (item in list) {
+                val budget = item.budgetSatang ?: continue
+                if (budget > 0L && !item.isSystem && CategoryRules.canEdit(item.name)) {
+                    put(item.name, budget)
+                }
+            }
+        }
+    }
+
     suspend fun getAll(): List<CategoryEntity> = dao.getAll()
 
     /** เพิ่มหมวดใหม่ (จัดให้อยู่ก่อนหมวด "ไม่ระบุ" เสมอ) */
@@ -31,7 +43,7 @@ class CategoryRepository(
         val name = CategoryRules.normalizeName(rawName)
         mutex.withLock {
             val current = dao.getAll()
-            val error = CategoryRules.validateName(name, current.map { it.name })
+            val error = CategoryRules.validateName(rawName, current.map { it.name })
             if (error != null) throw IllegalArgumentException(error)
 
             val withoutUncategorized = current.filter { it.name != UNCATEGORIZED }.map { it.name }
@@ -58,12 +70,50 @@ class CategoryRepository(
                 ?: throw IllegalArgumentException("ไม่พบหมวด \"$oldName\"")
             require(!target.isSystem) { "ไม่สามารถแก้ชื่อหมวดระบบได้" }
 
-            val error = CategoryRules.validateName(newName, current.map { it.name }, renamingFrom = oldName)
+            val error = CategoryRules.validateName(rawNewName, current.map { it.name }, renamingFrom = oldName)
             if (error != null) throw IllegalArgumentException(error)
             if (newName == oldName) return
 
             dao.rename(oldName, newName)
         }
+    }
+
+    /**
+     * ตั้งหรือลบงบรายเดือนของหมวด (F5)
+     * - ปฏิเสธหมวดระบบ ("โอนเข้าบัญชีตัวเอง", "ไม่ระบุ")
+     * - `budgetSatang == null` หรือ `<= 0` หมายถึงลบงบ
+     */
+    suspend fun setBudget(name: String, budgetSatang: Long?) {
+        val normalizedBudget = budgetSatang?.takeIf { it > 0L }
+        mutex.withLock {
+            require(CategoryRules.canEdit(name)) { "ไม่สามารถตั้งงบให้หมวดระบบได้" }
+            val current = dao.getAll()
+            val target = current.firstOrNull { it.name == name }
+                ?: throw IllegalArgumentException("ไม่พบหมวด \"$name\"")
+            require(!target.isSystem) { "ไม่สามารถตั้งงบให้หมวดระบบได้" }
+            dao.setBudget(target.name, normalizedBudget)
+        }
+    }
+
+    /**
+     * ตั้งงบรายหมวดเฉพาะหมวดที่มีอยู่แล้ว, ไม่ใช่หมวดระบบ, และยังไม่มีงบในเครื่อง (F5: ใช้ตอนกู้คืนแบบรวม)
+     * คืนจำนวนหมวดที่ตั้งงบให้ใหม่
+     */
+    suspend fun setBudgetsIfUnset(budgets: Map<String, Long>): Int {
+        if (budgets.isEmpty()) return 0
+        var applied = 0
+        mutex.withLock {
+            val byName = dao.getAll().associateBy { it.name }
+            for ((name, budget) in budgets) {
+                if (budget <= 0L) continue
+                val target = byName[name] ?: continue
+                if (target.isSystem || !CategoryRules.canEdit(target.name)) continue
+                if (target.budgetSatang != null && target.budgetSatang > 0L) continue
+                dao.setBudget(target.name, budget)
+                applied++
+            }
+        }
+        return applied
     }
 
     /** ลบหมวดและย้ายรายการทั้งหมดของหมวดนั้นไปยัง [moveTo] ใน transaction เดียว */
