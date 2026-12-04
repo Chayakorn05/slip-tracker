@@ -67,6 +67,7 @@ fun HomeScreen(
     onDataClick: () -> Unit,
     onTransactionClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onSearchClick: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val today by viewModel.todayState.collectAsStateWithLifecycle()
@@ -114,6 +115,10 @@ fun HomeScreen(
         onUncategorizedClick = {
             viewModel.clearScanMessage()
             onUncategorizedClick()
+        },
+        onSearchClick = {
+            viewModel.clearScanMessage()
+            onSearchClick()
         },
     )
 
@@ -186,6 +191,7 @@ fun HomeContent(
     onPendingReviewClick: () -> Unit = {},
     uncategorizedCount: Int = 0,
     onUncategorizedClick: () -> Unit = {},
+    onSearchClick: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -193,11 +199,21 @@ fun HomeContent(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = "Slip Tracker",
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.padding(top = 16.dp),
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Slip Tracker",
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onSearchClick) {
+                Text("ค้นหา")
+            }
+        }
 
         TodayTotalCard(today)
 
