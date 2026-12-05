@@ -26,6 +26,7 @@ data class DataUiState(
     val ownAccountSaved: Boolean = false,
     val learnedOwnerName: String? = null,
     val autoScanOnOpen: Boolean = true,
+    val appLockEnabled: Boolean = false,
 )
 
 /** ViewModel ของหน้า "ข้อมูล": ส่งออก CSV, สำรอง, กู้คืน (C1) และตั้งชื่อบัญชีตัวเอง (C4) */
@@ -57,12 +58,24 @@ class DataViewModel @Inject constructor(
                 _uiState.update { it.copy(autoScanOnOpen = enabled) }
             }
         }
+        viewModelScope.launch {
+            settings.appLockEnabled.collect { enabled ->
+                _uiState.update { it.copy(appLockEnabled = enabled) }
+            }
+        }
     }
 
     fun setAutoScanOnOpen(enabled: Boolean) {
         _uiState.update { it.copy(autoScanOnOpen = enabled) }
         viewModelScope.launch {
             settings.setAutoScanOnOpen(enabled)
+        }
+    }
+
+    fun setAppLockEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(appLockEnabled = enabled) }
+        viewModelScope.launch {
+            settings.setAppLockEnabled(enabled)
         }
     }
 

@@ -140,6 +140,9 @@ dependencies {
     // DataStore: เก็บค่าตั้งค่าของผู้ใช้ (งบรายเดือน C6) แทน SharedPreferences
     implementation(libs.androidx.datastore.preferences)
 
+    // Biometric: ล็อกแอปด้วยลายนิ้วมือหรือรหัสหน้าจอของเครื่อง (F7)
+    implementation(libs.androidx.biometric)
+
     // Hilt: dependency injection สร้างและส่งต่อ Database/Repository ให้ ViewModel อัตโนมัติ (D1)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
