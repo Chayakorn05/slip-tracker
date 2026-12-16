@@ -14,7 +14,7 @@ class CategorySuggesterTest {
         assertEquals("สมหญิงรักดี", CategorySuggester.normalizeKey("นางสาวสมหญิง รักดี"))
         assertEquals("somchaijaidee", CategorySuggester.normalizeKey("Mr. Somchai Jaidee"))
         assertEquals("ร้านส้มตำ", CategorySuggester.normalizeKey("ร้าน ส้มต\u0E4D\u0E32"))
-        assertEquals("ชยากรใ", CategorySuggester.normalizeKey("นาย ชยากร ใ***"))
+        assertEquals("กมลใ", CategorySuggester.normalizeKey("นาย กมล ใ***"))
     }
 
     @Test
@@ -57,22 +57,22 @@ class CategorySuggesterTest {
 
     @Test
     fun `matches own account name and prioritizes it over history`() {
-        val history = listOf(ReceiverCategory("นาย ชยากร ตัวอย่าง", "อาหาร"))
+        val history = listOf(ReceiverCategory("นาย กมล ตัวอย่าง", "อาหาร"))
 
         // 1. ชื่อตรงกัน (ต่างแค่คำนำหน้า)
         assertEquals(
             CategorySuggestion(OWN_TRANSFER, CategorySource.OWN_ACCOUNT),
-            CategorySuggester.suggest("นาย ชยากร ตัวอย่าง", listOf("ชยากร ตัวอย่าง"), history),
+            CategorySuggester.suggest("นาย กมล ตัวอย่าง", listOf("กมล ตัวอย่าง"), history),
         )
         // 2. ตั้งแค่ชื่อจริง สลิปมีชื่อ+นามสกุล
         assertEquals(
             CategorySuggestion(OWN_TRANSFER, CategorySource.OWN_ACCOUNT),
-            CategorySuggester.suggest("นาย ชยากร ตัวอย่าง", listOf("ชยากร"), emptyList()),
+            CategorySuggester.suggest("นาย กมล ตัวอย่าง", listOf("กมล"), emptyList()),
         )
         // 3. ตั้งชื่อเต็ม สลิปบังนามสกุลด้วย *** (รูปแบบกรุงไทย)
         assertEquals(
             CategorySuggestion(OWN_TRANSFER, CategorySource.OWN_ACCOUNT),
-            CategorySuggester.suggest("นาย ชยากร ต***", listOf("ชยากร ตัวอย่าง"), emptyList()),
+            CategorySuggester.suggest("นาย กมล ต***", listOf("กมล ตัวอย่าง"), emptyList()),
         )
     }
 
@@ -82,7 +82,7 @@ class CategorySuggesterTest {
         assertNull(
             CategorySuggester.suggest(
                 receiver = "ชยา",
-                ownAccountNames = listOf("ชยากร ตัวอย่าง"),
+                ownAccountNames = listOf("กมล ตัวอย่าง"),
                 history = emptyList(),
             ),
         )
@@ -90,8 +90,8 @@ class CategorySuggesterTest {
 
     @Test
     fun `parses comma and newline separated own account names`() {
-        val names = CategorySuggester.parseOwnAccountNames("ชยากร ตัวอย่าง,\n Chayakorn Example \n , ชยากร ตัวอย่าง ")
-        assertEquals(listOf("ชยากร ตัวอย่าง", "Chayakorn Example"), names)
+        val names = CategorySuggester.parseOwnAccountNames("กมล ตัวอย่าง,\n Kamon Example \n , กมล ตัวอย่าง ")
+        assertEquals(listOf("กมล ตัวอย่าง", "Kamon Example"), names)
     }
 
     @Test
