@@ -70,7 +70,7 @@
 > - **สถานะ Test ล่าสุด:** Unit test **132/132** ผ่าน (`:app:testDebugUnitTest`), Instrumented test **41/41** ผ่านบน emulator `Pixel_SlipTracker_36` (`emulator-5554`), `:app:assembleRelease` ผ่าน 0 warnings
 > - **เครื่องมือบนเครื่อง:** Windows 11 + PowerShell 5.1 (คั่นคำสั่งด้วย `;` ไม่ใช่ `&&`), JDK ของ Android Studio (`C:\Program Files\Android\Android Studio\jbr`), `adb` ที่ `C:\Users\chaya\AppData\Local\Android\Sdk\platform-tools\adb.exe`
 > - **คำเตือนสำคัญเรื่องอุปกรณ์:** มือถือจริง Samsung Galaxy A52 5G (`RZCR4002L7F`) อาจต่อ USB อยู่พร้อม emulator — **ห้ามรัน `:app:connectedDebugAndroidTest`** เพราะ Gradle จะติดตั้งและล้างข้อมูลแอปทุกเครื่องที่ต่ออยู่ ให้ติดตั้งและรัน instrumented test เฉพาะ emulator ด้วย `adb -s emulator-5554 install -r` และ `adb -s emulator-5554 shell am instrument ...` เท่านั้น
-> - **APK ล่าสุดที่ส่งมอบแล้ว:** `app-arm64-v8a-release.apk` (27.92 MB) ติดตั้งลง Samsung A52 5G และอัปโหลดขึ้น Google Drive แล้ว (File ID: `15PeaMUbgpmBKxHCqpaIj21fbDj0aUbN0`)
+> - **APK ล่าสุดที่ส่งมอบแล้ว:** `app-arm64-v8a-release.apk` (27.92 MB) ติดตั้งลง Samsung A52 5G และอัปโหลดขึ้น Google Drive ของผู้ใช้แล้ว
 > - **แนวทางแตก Branch:** แตก branch ใหม่ต่อจาก `feature/album-slip-scan` (เช่น `feature/auto-save-import` สำหรับ E1, `feature/thai-ocr-upgrade` สำหรับ E2)
 
 ---
@@ -171,7 +171,7 @@
 **ขอบเขต**
 - รันชุดทดสอบครบ: `:app:testDebugUnitTest`, instrumented test ทั้งหมดบน `emulator-5554` (ห้ามรันบนมือถือจริง), และ `:app:assembleRelease`
 - ติดตั้ง `app/build/outputs/apk/release/app-arm64-v8a-release.apk` ลง Samsung Galaxy A52 5G (`RZCR4002L7F`) ให้ผู้ใช้ลองใช้งานจริง
-- อัปเดตไฟล์ APK บน Google Drive (File ID เดิม: `15PeaMUbgpmBKxHCqpaIj21fbDj0aUbN0`) ถ้าผู้ใช้ต้องการ
+- อัปเดตไฟล์ APK บน Google Drive ของผู้ใช้ (ไฟล์เดิม) ถ้าผู้ใช้ต้องการ
 - Push และ merge ทุก branch ที่พร้อมแล้วเข้า `origin/main` (เมื่อผู้ใช้ยืนยัน) และตรวจผล GitHub Actions (`.github/workflows/unit-tests.yml`) ให้ผ่านสีเขียว
 
 **สถานะ (28 พ.ย. 2026):**

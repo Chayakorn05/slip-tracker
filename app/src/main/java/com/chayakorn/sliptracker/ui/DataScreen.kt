@@ -183,7 +183,7 @@ fun DataContent(
             OutlinedTextField(
                 value = state.ownAccountNamesText,
                 onValueChange = onOwnAccountNamesChange,
-                label = { Text("เช่น ชยากร ใจดี") },
+                label = { Text("เช่น กมล ใจดี") },
                 minLines = 1,
                 maxLines = 3,
                 modifier = Modifier.fillMaxWidth(),
