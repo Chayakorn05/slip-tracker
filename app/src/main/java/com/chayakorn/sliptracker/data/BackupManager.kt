@@ -22,6 +22,7 @@ import java.util.zip.ZipOutputStream
  *   transactions.csv          = ทุกรายการ (BackupCodec)
  *   categories.txt            = รายชื่อหมวดหมู่เรียงตามลำดับ (F4)
  *   category_budgets.txt      = งบรายหมวดในรูปแบบ name<TAB>budgetSatang (F5)
+ *   recurring_hidden.txt      = รายจ่ายประจำที่ซ่อนไว้ในรูปแบบ key<TAB>satang (F9)
  *   thumbnails/<ชื่อไฟล์>.jpg = รูปย่อของสลิป
  */
 class BackupManager(
@@ -66,6 +67,7 @@ class BackupManager(
             }
             .toMap()
         val budget = settings?.getMonthlyBudget()
+        val hiddenRecurring = settings?.getHiddenRecurring().orEmpty()
         ZipOutputStream(openOutput(target)).use { zip ->
             zip.putNextEntry(ZipEntry(MANIFEST))
             zip.write(BackupCodec.encodeManifest(count = all.size, monthlyBudgetSatang = budget).toByteArray(Charsets.UTF_8))
@@ -81,6 +83,10 @@ class BackupManager(
 
             zip.putNextEntry(ZipEntry(CATEGORY_BUDGETS))
             zip.write(BackupCodec.encodeCategoryBudgets(categoryBudgets).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+
+            zip.putNextEntry(ZipEntry(RECURRING_HIDDEN))
+            zip.write(BackupCodec.encodeHiddenRecurring(hiddenRecurring).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
 
             // ใส่เฉพาะรูปย่อที่มีไฟล์อยู่จริง
@@ -108,6 +114,7 @@ class BackupManager(
         var csv: String? = null
         var categoriesText: String? = null
         var categoryBudgetsText: String? = null
+        var recurringHiddenText: String? = null
         openInput(source).use { input ->
             ZipInputStream(input).use { zip ->
                 generateSequence { zip.nextEntry }.forEach { entry ->
@@ -116,6 +123,7 @@ class BackupManager(
                         TRANSACTIONS -> csv = zip.readBytes().toString(Charsets.UTF_8)
                         CATEGORIES -> categoriesText = zip.readBytes().toString(Charsets.UTF_8)
                         CATEGORY_BUDGETS -> categoryBudgetsText = zip.readBytes().toString(Charsets.UTF_8)
+                        RECURRING_HIDDEN -> recurringHiddenText = zip.readBytes().toString(Charsets.UTF_8)
                     }
                 }
             }
@@ -177,6 +185,12 @@ class BackupManager(
             else -> BudgetRestoreStatus.KEPT_EXISTING to null
         }
 
+        // กู้คืนรายการรายจ่ายประจำที่ซ่อนไว้แบบรวมกับของเดิม (F9)
+        val hiddenFromFile = recurringHiddenText?.let(BackupCodec::decodeHiddenRecurring).orEmpty()
+        if (hiddenFromFile.isNotEmpty() && settings != null) {
+            settings.addHiddenRecurring(hiddenFromFile)
+        }
+
         RestoreResult(
             added = added,
             skipped = rows.size - added,
@@ -197,6 +211,7 @@ class BackupManager(
         const val TRANSACTIONS = "transactions.csv"
         const val CATEGORIES = "categories.txt"
         const val CATEGORY_BUDGETS = "category_budgets.txt"
+        const val RECURRING_HIDDEN = "recurring_hidden.txt"
         const val THUMBNAIL_DIR = "thumbnails/"
         val SAFE_NAME = Regex("[A-Za-z0-9-]+\\.jpg")
     }

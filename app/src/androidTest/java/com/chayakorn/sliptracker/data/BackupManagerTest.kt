@@ -7,6 +7,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.chayakorn.sliptracker.domain.DefaultCategories
+import com.chayakorn.sliptracker.domain.HiddenRecurring
 import com.chayakorn.sliptracker.domain.OWN_TRANSFER
 import com.chayakorn.sliptracker.domain.UNCATEGORIZED
 import kotlinx.coroutines.runBlocking
@@ -55,15 +56,18 @@ class BackupManagerTest {
         manager = BackupManager(context, repository, store, settings, categoryRepository)
     }
 
-    // งบรายเดือนเก็บใน DataStore ตัวเดียวกับแอปจริง จึงจำค่าเดิมไว้แล้วคืนให้หลัง test
+    // ค่าตั้งค่าใน DataStore ใช้ไฟล์เดียวกับแอปจริง จึงจำค่าเดิมไว้แล้วคืนให้หลัง test
     private var budgetBeforeTest: Long? = null
+    private var hiddenRecurringBeforeTest: Set<HiddenRecurring> = emptySet()
 
     @Before
     fun setUp() = runBlocking<Unit> {
         budgetBeforeTest = settings.getMonthlyBudget()
+        hiddenRecurringBeforeTest = settings.getHiddenRecurring()
         thumbnailsDir.deleteRecursively()
         backupFile.delete()
         settings.setMonthlyBudget(null)
+        settings.setHiddenRecurring(emptySet())
         freshDatabase()
     }
 
@@ -73,6 +77,7 @@ class BackupManagerTest {
         thumbnailsDir.deleteRecursively()
         backupFile.delete()
         settings.setMonthlyBudget(budgetBeforeTest)
+        settings.setHiddenRecurring(hiddenRecurringBeforeTest)
     }
 
     private fun slipImage(): Uri {
@@ -324,5 +329,59 @@ class BackupManagerTest {
         assertNull(after[OWN_TRANSFER]?.budgetSatang)
         assertNull(after[UNCATEGORIZED]?.budgetSatang)
         assertEquals(250_000L, after["เดินทาง"]?.budgetSatang)
+    }
+
+    @Test
+    fun backupThenRestore_bringsBackHiddenRecurringAndUnionsWithExisting() = runBlocking<Unit> {
+        val fromBackup = HiddenRecurring("หอพักสุขใจ", 25_000L)
+        val localExisting = HiddenRecurring("ร้านกาแฟมุมตึก", 6_500L)
+        settings.hideRecurring(fromBackup)
+        repository.add(TransactionEntity(slipKey = "qr:REC1", txnTime = 1_000, amountSatang = 25_000))
+
+        manager.backup(Uri.fromFile(backupFile))
+
+        // จำลองเครื่องใหม่ที่มีรายการซ่อนของตัวเองอยู่แล้ว → ต้องรวมกันแบบ union ไม่ลบของเดิม
+        freshDatabase()
+        settings.setHiddenRecurring(setOf(localExisting))
+
+        val result = manager.restore(Uri.fromFile(backupFile))
+        assertEquals(1, result.added)
+        assertEquals(setOf(fromBackup, localExisting), settings.getHiddenRecurring())
+    }
+
+    @Test
+    fun legacyBackupWithoutRecurringHidden_andMalformedLines_restoreCleanly() = runBlocking<Unit> {
+        val existing = HiddenRecurring("ร้านกาแฟมุมตึก", 6_500L)
+        settings.setHiddenRecurring(setOf(existing))
+
+        // 1) ไฟล์สำรองรุ่นเก่าที่ไม่มี recurring_hidden.txt
+        ZipOutputStream(backupFile.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("slip-tracker-backup.txt"))
+            zip.write("app=Slip Tracker\nformat=1\ncount=0\n".toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("transactions.csv"))
+            zip.write(BackupCodec.encodeBackup(emptyList()).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+        manager.restore(Uri.fromFile(backupFile))
+        assertEquals(setOf(existing), settings.getHiddenRecurring())
+
+        // 2) ไฟล์สำรองที่มีทั้งบรรทัดผิดรูปแบบและบรรทัดที่ใช้ได้ใน recurring_hidden.txt
+        ZipOutputStream(backupFile.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("slip-tracker-backup.txt"))
+            zip.write("app=Slip Tracker\nformat=1\ncount=0\n".toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("transactions.csv"))
+            zip.write(BackupCodec.encodeBackup(emptyList()).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("recurring_hidden.txt"))
+            zip.write("badline\nzero\t0\nstreambox\t41900\n".toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+        manager.restore(Uri.fromFile(backupFile))
+        assertEquals(
+            setOf(existing, HiddenRecurring("streambox", 41_900L)),
+            settings.getHiddenRecurring(),
+        )
     }
 }

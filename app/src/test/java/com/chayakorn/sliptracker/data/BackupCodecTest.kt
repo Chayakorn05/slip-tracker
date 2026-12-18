@@ -1,5 +1,6 @@
 package com.chayakorn.sliptracker.data
 
+import com.chayakorn.sliptracker.domain.HiddenRecurring
 import com.chayakorn.sliptracker.domain.OWN_TRANSFER
 import com.chayakorn.sliptracker.domain.UNCATEGORIZED
 import org.junit.Assert.assertEquals
@@ -162,6 +163,50 @@ class BackupCodecTest {
         assertEquals(
             mapOf("อาหาร" to 300_000L, "กาแฟ" to 120_000L),
             BackupCodec.decodeCategoryBudgets(raw),
+        )
+    }
+
+    @Test
+    fun `hidden recurring round trip preserves valid entries and skips invalid entries`() {
+        val encoded = BackupCodec.encodeHiddenRecurring(
+            listOf(
+                HiddenRecurring("หอพักสุขใจ", 25_000L),
+                HiddenRecurring("streambox", 41_900L),
+                HiddenRecurring("", 10_000L),
+                HiddenRecurring("bad\tkey", 10_000L),
+                HiddenRecurring("zero", 0L),
+                HiddenRecurring("negative", -100L),
+            ),
+        )
+        assertEquals("streambox\t41900\nหอพักสุขใจ\t25000\n", encoded)
+        assertEquals(
+            setOf(
+                HiddenRecurring("streambox", 41_900L),
+                HiddenRecurring("หอพักสุขใจ", 25_000L),
+            ),
+            BackupCodec.decodeHiddenRecurring(encoded),
+        )
+    }
+
+    @Test
+    fun `decodeHiddenRecurring handles BOM, CRLF, and ignores malformed lines`() {
+        val raw = "\uFEFF" +
+            "หอพักสุขใจ\t25000\r\n" +
+            "\r\n" +
+            "ไม่มีแท็บ\n" +
+            "แท็บเกิน\t100\t200\n" +
+            "\t10000\n" +
+            "streambox\tabc\n" +
+            "streambox\t0\n" +
+            "streambox\t-50\n" +
+            " streambox \t 41900 \n"
+
+        assertEquals(
+            setOf(
+                HiddenRecurring("หอพักสุขใจ", 25_000L),
+                HiddenRecurring("streambox", 41_900L),
+            ),
+            BackupCodec.decodeHiddenRecurring(raw),
         )
     }
 }

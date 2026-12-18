@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.chayakorn.sliptracker.data.CategoryRepository
 import com.chayakorn.sliptracker.data.CategoryTotal
 import com.chayakorn.sliptracker.data.DailyTotal
+import com.chayakorn.sliptracker.data.RecurringSource
 import com.chayakorn.sliptracker.data.SettingsRepository
 import com.chayakorn.sliptracker.data.TransactionEntity
 import com.chayakorn.sliptracker.data.TransactionRepository
@@ -17,6 +18,7 @@ import com.chayakorn.sliptracker.domain.ComparisonPeriod
 import com.chayakorn.sliptracker.domain.DailyAverage
 import com.chayakorn.sliptracker.domain.MonthComparison
 import com.chayakorn.sliptracker.domain.ReceiverTotal
+import com.chayakorn.sliptracker.domain.RecurringReport
 import com.chayakorn.sliptracker.domain.TimeRange
 import com.chayakorn.sliptracker.domain.compare
 import com.chayakorn.sliptracker.domain.comparisonPeriod
@@ -64,6 +66,7 @@ data class MonthUiState(
     val categoryBudgets: Map<String, Long> = emptyMap(),  // งบรายหมวด (F5)
     val comparison: MonthComparisonUi? = null,            // เปรียบเทียบกับเดือนก่อน (F6) null = เดือนอนาคต
     val dailyAverage: DailyAverage? = null,               // เฉลี่ยรายวัน (F6) null = เดือนอนาคต
+    val recurring: RecurringReport? = null,               // รายจ่ายประจำ (F9) เฉพาะตอนดูเดือนปัจจุบัน
 ) {
     /** หมวดที่นับเป็นรายจ่าย (เรียงมากไปน้อยจาก SQL อยู่แล้ว) */
     val spendingCategories: List<CategoryTotal> get() = categoryTotals.filter { isSpending(it.category) }
@@ -121,6 +124,7 @@ class MonthViewModel @Inject constructor(
     private val repository: TransactionRepository,
     private val settings: SettingsRepository,
     private val categoryRepository: CategoryRepository,
+    private val recurringSource: RecurringSource,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -169,7 +173,13 @@ class MonthViewModel @Inject constructor(
                 }
             }
 
-            combine(baseFlow, comparisonFlow) { base, comparisonUi ->
+            val recurringFlow: Flow<RecurringReport?> = if (month == YearMonth.from(todayDate)) {
+                recurringSource.observe(flowOf(todayDate))
+            } else {
+                flowOf(null)
+            }
+
+            combine(baseFlow, comparisonFlow, recurringFlow) { base, comparisonUi, recurring ->
                 val totalSatang = base.categories
                     .filter { isSpending(it.category) }
                     .sumOf { it.totalSatang }
@@ -182,6 +192,7 @@ class MonthViewModel @Inject constructor(
                     categoryBudgets = base.catBudgets,
                     comparison = comparisonUi,
                     dailyAverage = computeDailyAverage(totalSatang, month, todayDate),
+                    recurring = recurring,
                 )
             }
         }

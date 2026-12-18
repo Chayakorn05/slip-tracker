@@ -3,6 +3,8 @@ package com.chayakorn.sliptracker.data
 import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.Csv
 import com.chayakorn.sliptracker.domain.DefaultCategories
+import com.chayakorn.sliptracker.domain.HiddenRecurring
+import com.chayakorn.sliptracker.domain.RecurringDetector
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -117,6 +119,29 @@ object BackupCodec {
                 val satang = parts[1].trim().toLongOrNull() ?: return@forEach
                 if (name.isEmpty() || name in DefaultCategories.SYSTEM_NAMES || satang <= 0L) return@forEach
                 put(name, satang)
+            }
+    }
+
+    /**
+     * เขียนรายการรายจ่ายประจำที่ผู้ใช้ซ่อนไว้ในรูปแบบ `key<TAB>satang` ทีละบรรทัด (UTF-8)
+     * สำหรับไฟล์ recurring_hidden.txt ใน .zip (F9)
+     */
+    fun encodeHiddenRecurring(entries: Collection<HiddenRecurring>): String = buildString {
+        entries.mapNotNull(RecurringDetector::encodeHidden)
+            .distinct()
+            .sorted()
+            .forEach { appendLine(it) }
+    }
+
+    /**
+     * อ่านรายการรายจ่ายประจำที่ซ่อนไว้จาก recurring_hidden.txt (F9)
+     * ข้ามบรรทัดว่างและบรรทัดที่ผิดรูปแบบ
+     */
+    fun decodeHiddenRecurring(text: String): Set<HiddenRecurring> = buildSet {
+        text.removePrefix(BOM)
+            .lineSequence()
+            .forEach { rawLine ->
+                RecurringDetector.decodeHidden(rawLine)?.let(::add)
             }
     }
 

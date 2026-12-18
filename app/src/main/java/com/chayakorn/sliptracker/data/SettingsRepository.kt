@@ -11,7 +11,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.chayakorn.sliptracker.domain.CategorySuggester
+import com.chayakorn.sliptracker.domain.HiddenRecurring
 import com.chayakorn.sliptracker.domain.OwnerNameLearner
+import com.chayakorn.sliptracker.domain.RecurringDetector
+import com.chayakorn.sliptracker.domain.RecurringExpense
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -189,6 +192,60 @@ class SettingsRepository(context: Context) {
         }
     }
 
+    /**
+     * รายการรายจ่ายประจำที่ผู้ใช้ซ่อนไว้ (F9) เก็บแต่ละรายการเป็น "key<TAB>satang"
+     * ข้ามบรรทัดที่ผิดรูปแบบเพื่อกันข้อมูลเสียไม่ให้แอป crash
+     */
+    val hiddenRecurring: Flow<Set<HiddenRecurring>> = dataStore.data
+        .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+        .map { prefs ->
+            prefs[KEY_HIDDEN_RECURRING]
+                .orEmpty()
+                .mapNotNull(RecurringDetector::decodeHidden)
+                .toSet()
+        }
+
+    /** อ่านรายการรายจ่ายประจำที่ซ่อนไว้ 1 ครั้ง */
+    suspend fun getHiddenRecurring(): Set<HiddenRecurring> = hiddenRecurring.first()
+
+    /** ซ่อนรายจ่ายประจำ 1 รายการ */
+    suspend fun hideRecurring(entry: HiddenRecurring) {
+        val encoded = RecurringDetector.encodeHidden(entry) ?: return
+        dataStore.edit { prefs ->
+            prefs[KEY_HIDDEN_RECURRING] = prefs[KEY_HIDDEN_RECURRING].orEmpty() + encoded
+        }
+    }
+
+    /** รวมรายการที่ซ่อนไว้เข้ากับของเดิม (ใช้ตอนกู้คืนจากไฟล์สำรอง ไม่ลบรายการเดิม) */
+    suspend fun addHiddenRecurring(entries: Collection<HiddenRecurring>) {
+        val encoded = entries.mapNotNull(RecurringDetector::encodeHidden)
+        if (encoded.isEmpty()) return
+        dataStore.edit { prefs ->
+            prefs[KEY_HIDDEN_RECURRING] = prefs[KEY_HIDDEN_RECURRING].orEmpty() + encoded
+        }
+    }
+
+    /** นำรายจ่ายประจำกลับมาแสดง โดยลบทุกรายการซ่อนที่ตรงกับ [expense] ตามกฎของโดเมน */
+    suspend fun unhideRecurring(expense: RecurringExpense) {
+        dataStore.edit { prefs ->
+            val updated = prefs[KEY_HIDDEN_RECURRING].orEmpty().filterNotTo(mutableSetOf()) { raw ->
+                val decoded = RecurringDetector.decodeHidden(raw)
+                decoded != null && RecurringDetector.isHidden(expense, decoded)
+            }
+            if (updated.isEmpty()) prefs.remove(KEY_HIDDEN_RECURRING)
+            else prefs[KEY_HIDDEN_RECURRING] = updated
+        }
+    }
+
+    /** แทนที่รายการรายจ่ายประจำที่ซ่อนไว้ทั้งหมด (list ว่าง = ล้างค่า) */
+    suspend fun setHiddenRecurring(entries: Collection<HiddenRecurring>) {
+        val encoded = entries.mapNotNull(RecurringDetector::encodeHidden).toSet()
+        dataStore.edit { prefs ->
+            if (encoded.isEmpty()) prefs.remove(KEY_HIDDEN_RECURRING)
+            else prefs[KEY_HIDDEN_RECURRING] = encoded
+        }
+    }
+
     private companion object {
         val KEY_MONTHLY_BUDGET = longPreferencesKey("monthly_budget_satang")
         val KEY_OWN_ACCOUNT_NAMES = stringPreferencesKey("own_account_names")
@@ -197,5 +254,6 @@ class SettingsRepository(context: Context) {
         val KEY_PENDING_REVIEW_URIS = stringSetPreferencesKey("pending_review_uris")
         val KEY_AUTO_SCAN_ON_OPEN = booleanPreferencesKey("auto_scan_on_open")
         val KEY_APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+        val KEY_HIDDEN_RECURRING = stringSetPreferencesKey("hidden_recurring")
     }
 }

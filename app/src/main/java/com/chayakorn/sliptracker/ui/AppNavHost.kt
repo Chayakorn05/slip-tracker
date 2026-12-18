@@ -33,6 +33,7 @@ object Routes {
     const val YEAR = "year/{${YearViewModel.ARG_YEAR}}"
     const val DATA = "data"  // สำรอง / ส่งออก / กู้คืน (C1)
     const val CATEGORIES = "categories"  // จัดการหมวดเอง (F4)
+    const val RECURRING = "recurring"  // รายจ่ายประจำ (F9)
     const val UNCATEGORIZED = "uncategorized"  // รายการรอเลือกหมวด (E1)
     const val SEARCH = "search?from={${SearchViewModel.ARG_FROM}}&to={${SearchViewModel.ARG_TO}}"  // ค้นหา/กรอง (F2)
     const val EDIT = "edit/{${EditViewModel.ARG_ID}}"  // {id} = ส่วนที่เปลี่ยนได้ (argument)
@@ -173,7 +174,12 @@ fun AppNavHost(
                     navController.navigate(Routes.search(from = month.atDay(1), to = month.atEndOfMonth()))
                 },
                 onYearClick = { year -> navController.navigate(Routes.year(year)) },
+                onRecurringClick = { navController.navigate(Routes.RECURRING) },
             )
+        }
+
+        composable(Routes.RECURRING) {
+            RecurringScreen(onBack = { navController.popBackStack() })
         }
 
         composable(
