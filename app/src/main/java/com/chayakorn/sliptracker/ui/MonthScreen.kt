@@ -1,6 +1,7 @@
 package com.chayakorn.sliptracker.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -37,6 +39,7 @@ import com.chayakorn.sliptracker.domain.AmountInput
 import com.chayakorn.sliptracker.domain.ChartMath
 import com.chayakorn.sliptracker.domain.DailyAverage
 import com.chayakorn.sliptracker.domain.ReceiverTotal
+import com.chayakorn.sliptracker.domain.RecurringReport
 import com.chayakorn.sliptracker.domain.ThaiDateFormat
 import java.time.LocalDate
 import java.time.YearMonth
@@ -54,6 +57,7 @@ fun MonthScreen(
     modifier: Modifier = Modifier,
     onSearchClick: (YearMonth) -> Unit = {},
     onYearClick: (Int) -> Unit = {},
+    onRecurringClick: () -> Unit = {},
     viewModel: MonthViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -118,6 +122,11 @@ fun MonthScreen(
                 item(key = "comparison") { ComparisonCard(comparison) }
             }
             item { BudgetSection(current, onEditClick = { showBudgetDialog = true }) }
+            current.recurring?.let { recurring ->
+                item(key = "recurring") {
+                    RecurringSummaryCard(report = recurring, onClick = onRecurringClick)
+                }
+            }
 
             val categoryBudgetStatuses = current.categoryBudgetStatuses
             if (categoryBudgetStatuses.isNotEmpty()) {
@@ -212,6 +221,46 @@ private fun BudgetSection(state: MonthUiState, onEditClick: () -> Unit) {
                 modifier = Modifier.padding(end = 8.dp),
             )
             TextButton(onClick = onEditClick, modifier = Modifier.align(Alignment.End)) { Text("แก้งบ") }
+        }
+    }
+}
+
+/** การ์ดสรุปรายจ่ายประจำ (F9) แสดงเฉพาะเมื่อดูเดือนปัจจุบัน กดเพื่อเปิดหน้ารายละเอียด */
+@Composable
+private fun RecurringSummaryCard(
+    report: RecurringReport,
+    onClick: () -> Unit,
+) {
+    val subtitle = if (report.active.isNotEmpty()) {
+        "ประมาณเดือนละ ${AmountInput.formatForDisplay(report.monthlyTotalSatang)} บาท · ${report.active.size} รายการ"
+    } else {
+        "ยังไม่พบ (ต้องมีสลิปของผู้รับเดิมอย่างน้อย 3 เดือน)"
+    }
+    Card(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text("รายจ่ายประจำ", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = "›",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
