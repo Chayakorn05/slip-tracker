@@ -7,17 +7,15 @@ import com.chayakorn.sliptracker.data.TransactionRepository
 import com.chayakorn.sliptracker.domain.TimeRange
 import com.chayakorn.sliptracker.domain.YearMonthlyAverage
 import com.chayakorn.sliptracker.domain.yearMonthlyAverage
+import com.chayakorn.sliptracker.domain.todayFlow
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -53,13 +51,8 @@ class YearViewModel @Inject constructor(
 
     private val selectedYear = MutableStateFlow(restoreInitialYear())
 
-    /** วันที่ปัจจุบันที่ขอบ ViewModel เพื่อคำนวณจำนวนเดือนที่ผ่านไปแล้วของปี */
-    private val today: Flow<LocalDate> = flow {
-        while (true) {
-            emit(LocalDate.now())
-            delay(30_000)
-        }
-    }.distinctUntilChanged()
+    /** วันที่ปัจจุบัน เปลี่ยนเองเมื่อข้ามเที่ยงคืน */
+    private val today: Flow<LocalDate> = todayFlow()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<YearUiState?> = combine(selectedYear, today) { year, todayDate ->

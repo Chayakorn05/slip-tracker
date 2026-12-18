@@ -1,5 +1,6 @@
 package com.chayakorn.sliptracker
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -33,6 +34,7 @@ import com.chayakorn.sliptracker.ui.AppLockViewModel
 import com.chayakorn.sliptracker.ui.AppNavHost
 import com.chayakorn.sliptracker.ui.LockContent
 import com.chayakorn.sliptracker.ui.LockState
+import com.chayakorn.sliptracker.ui.Routes
 import com.chayakorn.sliptracker.ui.canUseAppLock
 import com.chayakorn.sliptracker.ui.isAuthUnavailableError
 import com.chayakorn.sliptracker.ui.showAppLockPrompt
@@ -51,6 +53,9 @@ import kotlinx.coroutines.launch
 class MainActivity : FragmentActivity() {
 
     private val appLockViewModel: AppLockViewModel by viewModels()
+
+    /** แตะ widget ตอนแอปเปิดค้างอยู่ (F8): รอกลับหน้าแรกเมื่อปลดล็อกแล้ว */
+    private var openHomeRequested by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,6 +89,17 @@ class MainActivity : FragmentActivity() {
                         lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && !promptShownForCurrentLock -> {
                             promptShownForCurrentLock = true
                             requestUnlock()
+                        }
+                    }
+                }
+
+                LaunchedEffect(lockState, openHomeRequested) {
+                    if (lockState == LockState.UNLOCKED && openHomeRequested) {
+                        openHomeRequested = false
+                        // กำลังกรอกข้อมูลค้างอยู่ ไม่ดึงออก เพราะสิ่งที่กรอกและคิวสลิปที่เหลือจะหาย
+                        val route = navController.currentDestination?.route
+                        if (route != Routes.ADD_SLIP && route != Routes.EDIT) {
+                            navController.popBackStack(Routes.HOME, inclusive = false)
                         }
                     }
                 }
@@ -130,6 +146,12 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    /** ระบบเรียกแทน onCreate เมื่อแอปเปิดค้างอยู่แล้ว และ intent ขอให้ใช้หน้าต่างเดิม */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == ACTION_OPEN_HOME) openHomeRequested = true
+    }
+
     override fun onStart() {
         super.onStart()
         appLockViewModel.onAppForegrounded(System.currentTimeMillis())
@@ -166,5 +188,10 @@ class MainActivity : FragmentActivity() {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+    }
+
+    companion object {
+        /** action ของ intent จาก widget (F8): เปิดแอปที่หน้าแรก */
+        const val ACTION_OPEN_HOME = "com.chayakorn.sliptracker.action.OPEN_HOME"
     }
 }

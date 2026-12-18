@@ -12,13 +12,13 @@ import com.chayakorn.sliptracker.domain.BudgetStatus
 import com.chayakorn.sliptracker.domain.SlipAlbumMatcher
 import com.chayakorn.sliptracker.domain.TimeRange
 import com.chayakorn.sliptracker.domain.isSpending
+import com.chayakorn.sliptracker.domain.todayFlow
 import com.chayakorn.sliptracker.ml.AlbumScanResult
 import com.chayakorn.sliptracker.ml.AlbumSlipScanner
 import com.chayakorn.sliptracker.ml.SlipImporter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,7 +28,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -96,17 +95,8 @@ class HomeViewModel @Inject constructor(
         .map { uris -> uris.map(Uri::parse) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /**
-     * "วันนี้" ในรูป Flow: เช็กวันที่ทุก 30 วินาที แต่ส่งค่าออกไปเฉพาะตอนวันที่เปลี่ยน
-     * ทำไมไม่ใช้ LocalDate.now() ครั้งเดียว? ถ้าเปิดแอปค้างไว้ข้ามเที่ยงคืน
-     * หน้าแรกจะยังโชว์ยอดของเมื่อวาน
-     */
-    private val today: Flow<LocalDate> = flow {
-        while (true) {
-            emit(LocalDate.now())
-            delay(30_000)
-        }
-    }.distinctUntilChanged()
+    /** วันที่ปัจจุบัน เปลี่ยนเองเมื่อข้ามเที่ยงคืน */
+    private val today: Flow<LocalDate> = todayFlow()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val todayState: StateFlow<TodayUiState?> = today
