@@ -143,6 +143,9 @@ dependencies {
     // Biometric: ล็อกแอปด้วยลายนิ้วมือหรือรหัสหน้าจอของเครื่อง (F7)
     implementation(libs.androidx.biometric)
 
+    // Glance: widget หน้าจอหลัก (F8)
+    implementation(libs.androidx.glance.appwidget)
+
     // Hilt: dependency injection สร้างและส่งต่อ Database/Repository ให้ ViewModel อัตโนมัติ (D1)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
@@ -162,12 +165,16 @@ dependencies {
     androidTestImplementation(libs.androidx.room.testing)  // MigrationTestHelper: ทดสอบ migration
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)  // Compose UI test (D2)
+    androidTestImplementation(libs.androidx.glance.appwidget.testing)  // ทดสอบหน้าตา widget (F8)
 
     // constraints = ไม่ได้เพิ่ม library ใหม่ แค่บอกว่า "ถ้ามี library นี้ ต้องใช้เวอร์ชันอย่างน้อยเท่านี้"
     // ปัญหา: แอปได้ kotlinx-serialization-core 1.7.3 มาจาก Navigation และ AGP บังคับให้ test ใช้เวอร์ชันเดียวกับแอป
     // แต่ room-testing ต้องใช้ kotlinx-serialization-json 1.8.1 ซึ่งต้องคู่กับ core 1.8.1
     // ถ้าไม่ยกเวอร์ชัน MigrationTest จะ crash ด้วย AbstractMethodError ตอนอ่านไฟล์ schema JSON
     constraints {
+        implementation(libs.androidx.work.runtime) {
+            because("Glance 1.2.0 ได้ WorkManager 2.7.1 (ปี 2021) มา ใช้รุ่นใหม่ที่รองรับ targetSdk ปัจจุบัน")
+        }
         implementation(libs.kotlinx.serialization.core) {
             because("room-testing 2.8.5 ต้องใช้ kotlinx-serialization 1.8.1 แต่แอปได้ 1.7.3 มาจาก Navigation")
         }

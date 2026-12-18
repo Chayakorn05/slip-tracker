@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ข้อมูลของ widget ที่แอปหน้าโฮมอ่าน (F8)
+     - targetCell* ใช้บน Android 12+, min* ใช้บนรุ่นเก่ากว่า
+     - updatePeriodMillis 30 นาที = ค่าต่ำสุดที่ระบบยอม เป็นแผนสำรองเผื่อตัวตั้งเวลาเที่ยงคืนไม่ทำงาน
+     - not_keyguard = ไม่ให้วางบนหน้าจอล็อก เพราะคนอื่นจะเห็นยอดเงินโดยไม่ต้องปลดล็อกเครื่อง -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:description="@string/widget_description"
+    android:initialLayout="@layout/glance_default_loading_layout"
+    android:minWidth="110dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="40dp"
+    android:previewLayout="@layout/spending_widget_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen|not_keyguard"
+    tools:targetApi="36" />

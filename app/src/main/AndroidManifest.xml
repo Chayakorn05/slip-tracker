@@ -55,6 +55,29 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Widget หน้าจอหลัก (F8) exported=true เพราะแอปหน้าโฮมเป็นคนแสดง -->
+        <receiver
+            android:name=".widget.SpendingWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/spending_widget_info" />
+        </receiver>
+
+        <!-- อัปเดต widget ตอนขึ้นวันใหม่ และตอนผู้ใช้เปลี่ยนเวลา/โซนเวลา (มีแต่ระบบกับแอปเราที่เรียกได้) -->
+        <receiver
+            android:name=".widget.WidgetRefreshReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

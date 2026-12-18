@@ -23,17 +23,15 @@ import com.chayakorn.sliptracker.domain.comparisonPeriod
 import com.chayakorn.sliptracker.domain.dailyAverage as computeDailyAverage
 import com.chayakorn.sliptracker.domain.isSpending
 import com.chayakorn.sliptracker.domain.topReceivers as computeTopReceivers
+import com.chayakorn.sliptracker.domain.todayFlow
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -129,13 +127,8 @@ class MonthViewModel @Inject constructor(
     /** เดือนที่กำลังดู: รับค่าเริ่มต้นจาก route argument "ym" (ถ้ามี) และจำไว้ใน SavedStateHandle */
     private val selectedMonth = MutableStateFlow(restoreInitialMonth())
 
-    /** วันที่ปัจจุบันที่ขอบ ViewModel (อัปเดตอัตโนมัติถ้าเปิดค้างข้ามเที่ยงคืน) */
-    private val today: Flow<LocalDate> = flow {
-        while (true) {
-            emit(LocalDate.now())
-            delay(30_000)
-        }
-    }.distinctUntilChanged()
+    /** วันที่ปัจจุบัน เปลี่ยนเองเมื่อข้ามเที่ยงคืน */
+    private val today: Flow<LocalDate> = todayFlow()
 
     /**
      * เดือนหรือวันที่เปลี่ยน → flatMapLatest สลับไปฟัง query ของเดือนใหม่และช่วงเปรียบเทียบเดือนก่อน
